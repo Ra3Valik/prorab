@@ -1,8 +1,9 @@
 import { tr } from '../shared/i18n.ts'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AccountKind, GitSystem, Ping, Repo } from '../shared/types'
-import { exec } from './exec.ts'
+import type { AccountKind, GitCheck, GitSystem, Ping, Repo } from '../shared/types'
+import { exec, type Result } from './exec.ts'
 import { parseWslPath } from './runner.ts'
 
 export type Credentials = { kind: AccountKind; base: string; token: string }
@@ -85,28 +86,83 @@ export async function cloneRepo(c: Credentials, repoUrl: string, parent: string)
   return target
 }
 
+/** Запускает git без вопросов в самой системе или в дистрибутиве WSL */
+async function gitIn(distro: string | null, cwd: string | undefined, args: string[], timeout = 30_000): Promise<Result> {
+  const run = (env: Record<string, string>, rest: string[]) =>
+    distro === null
+      ? exec('git', rest, { cwd, env, timeout })
+      : exec(
+          'wsl.exe',
+          ['-d', distro, ...(cwd ? ['--cd', cwd] : []), '--exec', 'env', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), 'git', ...rest],
+          { env: { WSL_UTF8: '1' }, timeout },
+        )
+  // GIT_SSH_COMMAND перекрывает core.sshCommand, поэтому свою команду пользователя надо сохранить
+  const ssh = (await run({}, ['config', 'core.sshCommand'])).out.trim() || 'ssh'
+  return run({ ...QUIET, GIT_SSH_COMMAND: `${ssh} -o BatchMode=yes -o ConnectTimeout=10` }, args)
+}
+
+export function explainGit({ err, out }: Pick<Result, 'err' | 'out'>): string {
+  if (/dubious ownership/i.test(err)) return tr('git не доверяет папке: у неё другой владелец')
+  if (/host key verification/i.test(err)) return tr('git-сервер ещё не знаком этой системе')
+  if (/permission denied \(/i.test(err)) return tr('SSH-ключ не подошёл: он не добавлен на сервер git или не указан в ~/.ssh/config этой системы')
+  if (/could not read (username|password)|authentication failed|terminal prompts disabled/i.test(err)) return tr('нет сохранённого входа на сервер git')
+  if (/tell me who you are|auto-detect email|empty ident/i.test(err)) return tr('не указана почта для коммитов')
+  if (/src refspec HEAD/i.test(err)) return tr('в проекте ещё нет коммитов')
+  if (/not found|denied|not granted|\b403\b/i.test(err)) return tr('нет доступа')
+  // Так exec сообщает, что процесс убит по таймауту
+  if (/^Command failed/.test(err)) return tr('система не ответила вовремя')
+  return (err.trim() || out.trim()).split('\n').pop()?.slice(0, 160) || tr('проверить не удалось')
+}
+
 /** Есть ли доступ к origin из той системы, где лежит проект */
 export async function checkRemote(path: string): Promise<Ping> {
-  const args = ['ls-remote', 'origin', 'HEAD']
   const wsl = parseWslPath(path)
-  const env = Object.entries(QUIET).map(([k, v]) => `${k}=${v}`)
-  const { code, err } = wsl
-    ? await exec('wsl.exe', ['-d', wsl.distro, '--cd', wsl.path, '--exec', 'env', ...env, 'git', ...args], { timeout: 30_000 })
-    : await exec('git', args, { cwd: path, env: QUIET, timeout: 30_000 })
-  if (code === 0) return { ok: true, text: tr('доступ есть') }
-  if (/dubious ownership/i.test(err)) return { ok: false, text: tr('git не доверяет папке: у неё другой владелец') }
-  if (/host key verification/i.test(err)) return { ok: false, text: tr('git-сервер ещё не знаком этой системе') }
-  if (/permission denied|authentication|could not read|not found|denied/i.test(err)) return { ok: false, text: tr('нет доступа') }
-  return { ok: false, text: err.trim().split('\n').pop()?.slice(0, 160) || tr('проверить не удалось') }
+  const result = await gitIn(wsl?.distro ?? null, wsl?.path ?? path, ['ls-remote', 'origin', 'HEAD'])
+  return result.code === 0 ? { ok: true, text: tr('доступ есть') } : { ok: false, text: explainGit(result) }
+}
+
+/** Пробный коммит с настоящими настройками пользователя, в том числе с подписью, во временном репозитории */
+async function tryCommit(distro: string | null): Promise<Ping> {
+  let dir = ''
+  try {
+    dir = distro === null ? mkdtempSync(join(tmpdir(), 'prorab-')) : (await exec('wsl.exe', ['-d', distro, '--exec', 'mktemp', '-d'], { timeout: 20_000 })).out.trim()
+    if (!dir) return { ok: false, text: tr('система не ответила вовремя') }
+    let result = await gitIn(distro, dir, ['init', '-q'])
+    if (result.code === 0) result = await gitIn(distro, dir, ['commit', '--allow-empty', '-q', '-m', 'Prorab check'])
+    return result.code === 0 ? { ok: true, text: tr('проходит') } : { ok: false, text: explainGit(result) }
+  } finally {
+    if (distro === null) rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+    else if (/^\/tmp\/tmp\.\w+$/.test(dir)) await exec('wsl.exe', ['-d', distro, '--exec', 'rm', '-rf', dir])
+  }
+}
+
+/** Пробный пуш: git входит на сервер с правом записи, но с --dry-run ничего не отправляет */
+export async function tryPush(path: string): Promise<Ping> {
+  const wsl = parseWslPath(path)
+  const args = ['push', '--dry-run', '--no-verify', 'origin', 'HEAD:refs/heads/prorab-check']
+  const result = await gitIn(wsl?.distro ?? null, wsl?.path ?? path, args)
+  return result.code === 0 ? { ok: true, text: tr('проходит') } : { ok: false, text: explainGit(result) }
+}
+
+/** Проверяет одну систему: коммит и пуш во все её проекты */
+export async function checkGit(distro: string | null, projects: { name: string; path: string }[]): Promise<GitCheck[]> {
+  const mine = projects.filter((p) => (parseWslPath(p.path)?.distro.toLowerCase() ?? null) === (distro?.toLowerCase() ?? null))
+  return Promise.all([
+    tryCommit(distro).then((r) => ({ name: tr('Пробный коммит'), ...r })),
+    ...mine.map((p) => tryPush(p.path).then((r) => ({ name: tr('Пуш в {name}', { name: p.name }), ...r }))),
+  ])
 }
 
 export const parseDistros = (output: string) =>
   output.replaceAll('\0', '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('docker-desktop'))
 
+export const wslDistros = async () =>
+  process.platform === 'win32' ? parseDistros((await exec('wsl.exe', ['-l', '-q'], { encoding: 'utf16le' })).out) : []
+
 /** git в самой системе и в каждом дистрибутиве WSL */
 export async function gitSystems(): Promise<GitSystem[]> {
   const windows = process.platform === 'win32'
-  const describe = async (name: string, prefix: string[]): Promise<GitSystem> => {
+  const describe = async (name: string, distro: string | null, prefix: string[]): Promise<GitSystem> => {
     const git = (...args: string[]) => {
       const [file, ...rest] = [...prefix, 'git', ...args]
       return exec(file!, rest, { timeout: 20_000 })
@@ -115,14 +171,15 @@ export async function gitSystems(): Promise<GitSystem[]> {
     const [user, email] = await Promise.all([git('config', '--global', 'user.name'), git('config', '--global', 'user.email')])
     return {
       name,
+      distro,
       version: version.out.match(/\d+\.\d+(\.\d+)?/)?.[0] ?? '',
       user: user.out.trim(),
       email: email.out.trim(),
     }
   }
-  const distros = windows ? parseDistros((await exec('wsl.exe', ['-l', '-q'], { encoding: 'utf16le' })).out) : []
+  const distros = await wslDistros()
   return Promise.all([
-    describe(windows ? 'Windows' : tr('Эта система'), []),
-    ...distros.map((d) => describe(`WSL ${d}`, ['wsl.exe', '-d', d, '--exec'])),
+    describe(windows ? 'Windows' : tr('Эта система'), null, []),
+    ...distros.map((d) => describe(`WSL ${d}`, d, ['wsl.exe', '-d', d, '--exec'])),
   ])
 }

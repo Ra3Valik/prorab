@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n'
 import { useEffect, useState } from 'react'
-import type { Account, AccountKind, GitSystem, Ping, Repo, Server, SshKey } from '../../shared/types'
+import type { Account, AccountKind, GitCheck, GitSystem, Ping, Repo, Server, SshKey } from '../../shared/types'
 import { Modal } from './forms'
 
 type Props = { onError(e: unknown): void; onCloned(path: string): void }
@@ -12,6 +12,7 @@ export function Connections({ onError, onCloned }: Props) {
   const [keys, setKeys] = useState<SshKey[]>([])
   const [systems, setSystems] = useState<GitSystem[] | null>(null)
   const [checks, setChecks] = useState<Record<string, Ping & { unknown?: boolean }>>({})
+  const [gitChecks, setGitChecks] = useState<Record<string, GitCheck[] | 'checking' | undefined>>({})
   const [form, setForm] = useState<Form | null>(null)
   const [opened, setOpened] = useState<Account | null>(null)
   const [copied, setCopied] = useState('')
@@ -30,6 +31,12 @@ export function Connections({ onError, onCloned }: Props) {
   function check(alias: string, acceptNew = false) {
     setChecks((old) => ({ ...old, [alias]: { ok: true, text: tr('проверяю…') } }))
     return window.prorab.checkServer(alias, acceptNew).then((r) => setChecks((old) => ({ ...old, [alias]: r })), onError)
+  }
+
+  function checkGit({ name, distro }: GitSystem) {
+    const show = (result?: GitCheck[] | 'checking') => setGitChecks((old) => ({ ...old, [name]: result }))
+    show('checking')
+    window.prorab.checkGit(distro).then(show, (e) => { show(); onError(e) })
   }
 
   const copy = (key: SshKey) => window.prorab.copy(key.publicKey).then(() => setCopied(key.name), onError)
@@ -101,17 +108,25 @@ export function Connections({ onError, onCloned }: Props) {
 
       <section className="tile wide">
         <h2>{tr('Git на этом компьютере')}</h2>
+        <p>{tr('Проверка делает пробный коммит во временной папке и пробует войти на сервер git с правом записи. В проекты и на сервер ничего не попадает.')}</p>
         {!systems && <p>{tr('Проверяю…')}</p>}
         <ul className="rows">
-          {systems?.map((s) => (
-            <li key={s.name}>
+          {systems?.map((s) => {
+            const result = gitChecks[s.name]
+            return <li key={s.name}>
               <div>
                 <b>{s.name}</b>
                 {s.version ? <span>git {s.version}</span> : <span className="bad">{tr('git не найден')}</span>}
                 {s.version && (s.email ? <span>{tr('коммиты от {user}, {email}', { user: s.user || tr('без имени'), email: s.email })}</span> : <span className="bad">{tr('не указана почта для коммитов')}</span>)}
+                {Array.isArray(result) && result.map((r) => <span key={r.name} className={r.ok ? 'good' : 'bad'}>{r.name}: {r.text}</span>)}
               </div>
+              {s.version && (
+                <button className="action" disabled={result === 'checking'} onClick={() => checkGit(s)}>
+                  {result === 'checking' ? tr('Проверяю…') : tr('Проверить коммит и пуш')}
+                </button>
+              )}
             </li>
-          ))}
+          })}
         </ul>
       </section>
 

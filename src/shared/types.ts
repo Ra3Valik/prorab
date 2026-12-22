@@ -67,7 +67,9 @@ export type Repo = { name: string; url: string; description: string }
 export type Server = { alias: string; host: string; user: string; port: number }
 export type NewServer = Server & { key: string }
 export type SshKey = { name: string; type: string; comment: string; publicKey: string }
-export type GitSystem = { name: string; version: string; user: string; email: string }
+export type GitCheck = Ping & { name: string }
+/** distro пуст у самой системы, у WSL это имя дистрибутива */
+export type GitSystem = { name: string; distro: string | null; version: string; user: string; email: string }
 
 export type Api = {
   load(): Promise<Store>
@@ -94,6 +96,8 @@ export type Api = {
   clone(accountId: string, url: string): Promise<string | null>
   checkRemote(projectId: string): Promise<Ping>
   gitSystems(): Promise<GitSystem[]>
+  /** Пробный коммит и пробный пуш в проекты этой системы. Ничего не отправляет */
+  checkGit(distro: string | null): Promise<GitCheck[]>
   servers(): Promise<Server[]>
   addServer(server: NewServer): Promise<void>
   checkServer(alias: string, acceptNew: boolean): Promise<Ping & { unknown?: boolean }>

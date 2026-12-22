@@ -31,15 +31,15 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Dependencies.** See whether Docker, OSPanel or any other program a project needs is running, and start it from the project card.
 - **Git accounts.** Connect several GitHub and GitLab accounts, including self-hosted GitLab, and clone a repository straight into Prorab.
 - **SSH.** Servers come from your `~/.ssh/config`. Check that you can log in, add a server or create a key.
-- **Git health.** See the git version and identity in Windows and every WSL distribution, and check access to a project's repository.
+- **Git health.** See the git version and identity in Windows and every WSL distribution. Test that commits and pushes work in each of them without sending anything.
 - **WSL.** Projects under `\\wsl.localhost` run inside their own distribution.
-- **Address checks.** See whether the project responds locally and on its server, and how fast. The local address is taken from the log.
+- **Address checks.** See whether the project responds locally and on its server, and how fast. The local address is taken from the log. For Docker Compose projects Prorab lists every web page the containers expose, such as the site and the RabbitMQ dashboard.
 - **Telegram bots and Mini Apps.** Links are picked up from the README or `.env.example`, so you can open the bot or its Mini App straight from the project.
 - **README viewer.** If a README is missing or very short, Prorab offers a draft. Nothing is written until you save it.
 - **Setup hints** when dependencies are not installed or `.env` is missing.
 - **Folders, tags and search** to keep everything organised.
 
-The interface is inspired by Arch Linux tiling setups: folders act as workspaces, panels are tiles, and the project card resembles fastfetch. It is available in English and Russian, with a switch in the title bar.
+The interface is inspired by Arch Linux tiling setups: folders act as workspaces, panels are tiles, and the project card resembles fastfetch. It is available in English and Russian, with a switch in the settings.
 
 ![Prorab offering to extend a short README](docs/list.png)
 

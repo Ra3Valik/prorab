@@ -44,6 +44,7 @@ a:hover, .link:hover { text-decoration: underline; }
 .window-buttons button:hover { background: var(--arch); color: #06141d; }
 .window-buttons .close:hover { background: #e05561; color: #1d0a0c; }
 .bar button { padding: 9px 14px; white-space: nowrap; flex: none; }
+.bar svg { display: block; }
 .bar button:focus-visible { outline-offset: -3px; }
 .bar nav button { color: var(--dim); }
 .bar nav button:hover { color: var(--ink); }

@@ -1,11 +1,11 @@
-import { languageOf, setLanguage, tr } from '../../shared/i18n'
+import { languageOf, setLanguage, switchLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { Folder, Project, Run, Store } from '../../shared/types'
 import { Connections } from './Connections'
-import { errorText, FolderForm, ProjectForm, TrustDialog } from './forms'
+import { errorText, FolderForm, ProjectForm, SettingsForm, TrustDialog } from './forms'
 import { ProjectView } from './ProjectView'
 
-type Dialog = { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
+type Dialog = { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -206,13 +206,12 @@ export function App() {
         </button>
         <button className="quiet" aria-pressed={connections} onClick={() => setConnections(!connections)}>{tr('Подключения')}</button>
         <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
-        <button
-          className="quiet"
-          lang={store.language === 'ru' ? 'en' : 'ru'}
-          title={store.language === 'ru' ? 'Switch to English' : 'Переключить на русский'}
-          onClick={() => save({ ...store, language: store.language === 'ru' ? 'en' : 'ru' }).catch(fail)}
-        >
-          {store.language === 'ru' ? 'EN' : 'RU'}
+        <button className="quiet" aria-label={tr('Настройки')} title={tr('Настройки')} onClick={() => setDialog({ kind: 'settings' })}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M3 7h10M19 7h2M3 17h2M11 17h10" />
+            <circle cx="16" cy="7" r="3" />
+            <circle cx="8" cy="17" r="3" />
+          </svg>
         </button>
         <WindowButtons />
       </header>
@@ -293,6 +292,16 @@ export function App() {
         </div>
       )}
 
+      {dialog?.kind === 'settings' && (
+        <SettingsForm
+          language={store.language}
+          onClose={() => setDialog(null)}
+          onSave={async (language) => {
+            await save(switchLanguage(store, language))
+            setDialog(null)
+          }}
+        />
+      )}
       {dialog?.kind === 'project' && (
         <ProjectForm
           {...dialog}

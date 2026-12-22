@@ -1,3 +1,5 @@
+import type { Store } from './types'
+
 export type Language = 'ru' | 'en'
 
 /** Ключ это русский текст, значение английский. Тип Key не даёт использовать строку без перевода. */
@@ -31,6 +33,11 @@ const en = {
   'выбор': 'select',
   'поиск': 'search',
   'новый': 'new',
+
+  'Настройки': 'Settings',
+  'Язык': 'Language',
+  'Стандартные папки и теги тоже переведутся, свои останутся как есть.':
+    'The default folders and tags are translated too. Your own stay as they are.',
 
   // Страница проекта
   'О проекте': 'Project',
@@ -178,6 +185,9 @@ const en = {
   'Копировать открытый': 'Copy public key',
   'Создать ключ': 'Create key',
   'Git на этом компьютере': 'Git on this computer',
+  'Проверка делает пробный коммит во временной папке и пробует войти на сервер git с правом записи. В проекты и на сервер ничего не попадает.':
+    'The check makes a test commit in a temporary folder and tries to log in to the git server with write access. Nothing is added to your projects or the server.',
+  'Проверить коммит и пуш': 'Test commit and push',
   'Проверяю…': 'Checking…',
   'git не найден': 'git not found',
   'коммиты от {user}, {email}': 'commits as {user}, {email}',
@@ -267,6 +277,15 @@ const en = {
   'нет доступа': 'no access',
   'проверить не удалось': 'could not check',
   'Эта система': 'This system',
+  'Такой системы нет': 'There is no such system',
+  'Пробный коммит': 'Test commit',
+  'Пуш в {name}': 'Push to {name}',
+  'проходит': 'works',
+  'SSH-ключ не подошёл: он не добавлен на сервер git или не указан в ~/.ssh/config этой системы':
+    'SSH key rejected: it is not added to the git server or not set in ~/.ssh/config on this system',
+  'нет сохранённого входа на сервер git': 'no saved login for the git server',
+  'в проекте ещё нет коммитов': 'the project has no commits yet',
+  'система не ответила вовремя': 'the system did not respond in time',
   'В названии можно использовать латинские буквы, цифры, точку и дефис': 'Use only Latin letters, digits, dots and hyphens in the name',
   'Неверное имя пользователя': 'Invalid user name',
   'Порт должен быть от 1 до 65535': 'The port must be between 1 and 65535',
@@ -299,3 +318,20 @@ export function tr(key: Key, values: Record<string, string | number> = {}): stri
 /** Тег ставится на языке интерфейса, а язык могли сменить, поэтому проверяем оба варианта */
 export const isBotProject = (tags: string[]) => tags.includes('бот') || tags.includes('bot')
 export const translations = en
+
+/** Меняет язык вместе со стандартными папками и тегами. Свои названия не трогает. */
+export function switchLanguage(store: Store, to: Language): Store {
+  const translate = (text: string, keys: Key[]) => {
+    const key = keys.find((k) => k === text || en[k] === text)
+    return key ? (to === 'en' ? en[key] : key) : text
+  }
+  return {
+    ...store,
+    language: to,
+    folders: store.folders.map((f) => ({ ...f, name: translate(f.name, ['Рабочие', 'Личные']) })),
+    projects: store.projects.map((p) => ({
+      ...p,
+      tags: [...new Set(p.tags.map((t) => translate(t, ['приложение', 'сайт', 'бот', 'библиотека'])))],
+    })),
+  }
+}

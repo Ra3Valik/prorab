@@ -1,4 +1,4 @@
-import { isBotProject, tr } from '../../shared/i18n'
+import { isBotProject, tr, type Language } from '../../shared/i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Folder, Project, Tool } from '../../shared/types'
 import { normalizeTelegram, normalizeUrl } from '../../shared/url'
@@ -290,6 +290,22 @@ export function TrustDialog(props: { project: Project; command: string; onClose(
           path: props.project.path,
         })}
       </p>
+    </Modal>
+  )
+}
+
+export function SettingsForm(props: { language: Language; onClose(): void; onSave(language: Language): Promise<void> }) {
+  const [language, setLanguage] = useState(props.language)
+  return (
+    <Modal title={tr('Настройки')} submit={tr('Сохранить')} onClose={props.onClose} onSubmit={() => props.onSave(language)}>
+      <label>
+        {tr('Язык')}
+        <select value={language} autoFocus onChange={(e) => setLanguage(e.target.value as Language)}>
+          <option value="ru">Русский</option>
+          <option value="en">English</option>
+        </select>
+        <small>{tr('Стандартные папки и теги тоже переведутся, свои останутся как есть.')}</small>
+      </label>
     </Modal>
   )
 }

@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { inspect, isThin, originUrl, summarize } from '../src/main/inspect.ts'
 import { createServer } from 'node:http'
-import { cloneRepo, fetchLogin, fetchRepos, gitBase, parseDistros } from '../src/main/git.ts'
+import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros } from '../src/main/git.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
 import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
 import { emptyStore, loadStore, saveStore } from '../src/main/store.ts'
 import { parseProcesses } from '../src/main/tools.ts'
-import { languageOf, setLanguage, tr, translations } from '../src/shared/i18n.ts'
+import { languageOf, setLanguage, switchLanguage, tr, translations } from '../src/shared/i18n.ts'
 import { normalizeTelegram, normalizeUrl } from '../src/shared/url.ts'
 
 const temp = () => mkdtempSync(join(tmpdir(), 'prorab-'))
@@ -242,4 +243,28 @@ test('docker: порты контейнеров проекта и поиск с�
     site.close()
   }
   assert.equal(await probe({ id: 'y', name: 'dead', port: 1, inner: 80 }), null)
+})
+
+test('смена языка переводит только стандартные папки и теги', () => {
+  const folder = { id: 'x', name: 'Учёба', color: '#fff' }
+  const store = { ...emptyStore(), folders: [...emptyStore().folders, folder], projects: [{ tags: ['бот', 'моё', 'bot'] } as never] }
+  const en = switchLanguage(store, 'en')
+  assert.deepEqual(en.folders.map((f) => f.name), ['Work', 'Personal', 'Учёба'])
+  assert.deepEqual(en.projects[0]!.tags, ['bot', 'моё'])
+  assert.deepEqual(switchLanguage(en, 'ru').folders, store.folders)
+})
+
+test('проверка git: коммит и пуш, в репозиторий ничего не попадает', async () => {
+  const [bare, work] = [temp(), temp()]
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
+  git(bare, 'init', '-q', '--bare')
+  git(work, 'init', '-q')
+  git(work, 'remote', 'add', 'origin', bare)
+  const push = async () => (await checkGit(null, [{ name: 'w', path: work }, { name: 'wsl', path: String.raw`\\wsl.localhost\Ubuntu\x` }])).slice(1)
+  assert.deepEqual((await push()).map((r) => r.text), ['в проекте ещё нет коммитов'])
+  git(work, '-c', 'user.name=a', '-c', 'user.email=a@b.c', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'x')
+  assert.deepEqual(await push(), [{ name: 'Пуш в w', ok: true, text: 'проходит' }])
+  assert.equal(git(bare, 'for-each-ref'), '')
+  assert.match(explainGit({ err: 'git@github.com: Permission denied (publickey).\nfatal: Could not read', out: '' }), /SSH-ключ/)
+  assert.match(explainGit({ err: 'Command failed: wsl.exe', out: '' }), /вовремя/)
 })

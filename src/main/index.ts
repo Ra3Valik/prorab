@@ -6,7 +6,7 @@ import type { Api, Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
 import { dockerServices } from './docker'
-import { checkRemote, cloneRepo, fetchRepos, gitSystems } from './git'
+import { checkGit, checkRemote, cloneRepo, fetchRepos, gitSystems, wslDistros } from './git'
 import { inspect } from './inspect'
 import { createRunner } from './runner'
 import { addServer, checkServer, createKey, fingerprints, listKeys, listServers } from './ssh'
@@ -141,6 +141,12 @@ const api: Api = {
     return checkRemote(findProject(projectId).path)
   },
   gitSystems,
+  async checkGit(distro) {
+    if (distro !== null && !(await wslDistros()).includes(distro)) throw new Error(tr('Такой системы нет'))
+    const { projects } = loadStore(storeFile()).store
+    const remotes = await Promise.all(projects.map(async (p) => (await inspect(p.path)).remote))
+    return checkGit(distro, projects.filter((_p, i) => remotes[i]))
+  },
   async servers() {
     return listServers()
   },

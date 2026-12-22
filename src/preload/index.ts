@@ -24,6 +24,7 @@ const api: Bridge = {
   clone: (accountId, url) => ipcRenderer.invoke('clone', accountId, url),
   checkRemote: (projectId) => ipcRenderer.invoke('checkRemote', projectId),
   gitSystems: () => ipcRenderer.invoke('gitSystems'),
+  checkGit: (distro) => ipcRenderer.invoke('checkGit', distro),
   servers: () => ipcRenderer.invoke('servers'),
   addServer: (server) => ipcRenderer.invoke('addServer', server),
   checkServer: (alias, acceptNew) => ipcRenderer.invoke('checkServer', alias, acceptNew),
