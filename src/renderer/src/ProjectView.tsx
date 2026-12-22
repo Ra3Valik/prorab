@@ -140,6 +140,7 @@ export function ProjectView(props: {
   const [draft, setDraft] = useState<string | null>(null)
   const [tab, setTab] = useState<'readme' | 'run'>(runs.some((r) => r.running) ? 'run' : 'readme')
   const [checks, setChecks] = useState(0)
+  const [access, setAccess] = useState<Ping | 'checking' | null>(null)
   const [shown, setShown] = useState<string | null>(null)
 
   useEffect(() => {
@@ -230,7 +231,10 @@ export function ProjectView(props: {
                 <button className="link" onClick={() => window.prorab.openFolder(project.id).catch(onError)}>{project.path}</button>
               )}
             </dd>
-            {found?.remote && <><dt>Репозиторий</dt><dd>{link(found.remote)}{found.branch && `, ветка ${found.branch}`}</dd></>}
+            {found?.remote && <><dt>Репозиторий</dt><dd>{link(found.remote)}{found.branch && `, ветка ${found.branch}`}{' '}
+              {access === 'checking' ? <span className="dim">проверяю…</span> : access ? <span className={access.ok ? 'good' : 'bad'}>{access.text}</span> : (
+                <button className="link" onClick={() => { setAccess('checking'); window.prorab.checkRemote(project.id).then(setAccess, (e) => { setAccess(null); onError(e) }) }}>проверить доступ</button>
+              )}</dd></>}
             {found?.branch && !found.remote && <><dt>Ветка</dt><dd>{found.branch}</dd></>}
             {!!found?.stack.length && <><dt>Стек</dt><dd>{found.stack.join(', ')}</dd></>}
             {project.tags.length > 0 && <><dt>Теги</dt><dd>{project.tags.join(', ')}</dd></>}

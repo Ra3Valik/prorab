@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Folder, Project, Run, Store } from '../../shared/types'
-import { FolderForm, ProjectForm, TrustDialog } from './forms'
+import { Connections } from './Connections'
+import { errorText, FolderForm, ProjectForm, TrustDialog } from './forms'
 import { ProjectView } from './ProjectView'
 
 type Dialog = { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
@@ -34,9 +35,6 @@ function WindowButtons() {
   )
 }
 
-const errorText = (e: unknown) =>
-  (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '\w+': (Error: )?/, '')
-
 export function App() {
   const [store, setStore] = useState<Store | null>(null)
   const [folderId, setFolderId] = useState<string | null>(null)
@@ -45,6 +43,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
+  const [connections, setConnections] = useState(false)
   const [runs, setRuns] = useState<Run[]>([])
   const search = useRef<HTMLInputElement>(null)
 
@@ -80,9 +79,9 @@ export function App() {
     window.prorab.start(project.id, command).catch(fail)
   }
 
-  async function addProject() {
+  async function addProject(ready?: string) {
     try {
-      const path = await window.prorab.pickFolder()
+      const path = ready ?? (await window.prorab.pickFolder())
       if (!path) return
       const known = projects.find((p) => p.path.toLowerCase() === path.toLowerCase())
       if (known) {
@@ -110,7 +109,13 @@ export function App() {
     }
   }
 
+  function openFolder(id: string | null) {
+    setConnections(false)
+    setFolderId(id)
+  }
+
   function reveal(project: Project) {
+    setConnections(false)
     setFolderId(null)
     setTag(null)
     setQuery('')
@@ -124,8 +129,9 @@ export function App() {
         const index = Number(e.code.slice(5)) - 1
         if (index > folders.length) return
         e.preventDefault()
-        return setFolderId(index ? folders[index - 1]!.id : null)
+        return openFolder(index ? folders[index - 1]!.id : null)
       }
+      if (connections) return
       const typing = (e.target as HTMLElement).matches('input, textarea, select')
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const inSearch = e.target === search.current
@@ -169,14 +175,14 @@ export function App() {
     <div className="desktop">
       <header className="bar">
         <nav aria-label="Папки">
-          <button aria-current={!folder} onClick={() => setFolderId(null)} title="Alt+1">
+          <button aria-current={!folder && !connections} onClick={() => openFolder(null)} title="Alt+1">
             Все <small>{projects.length}</small>
           </button>
           {folders.map((f, i) => (
             <button
               key={f.id}
-              aria-current={f === folder}
-              onClick={() => setFolderId(f.id)}
+              aria-current={f === folder && !connections}
+              onClick={() => openFolder(f.id)}
               title={i < 8 ? `Alt+${i + 2}` : undefined}
               style={{ '--c': f.color } as React.CSSProperties}
             >
@@ -184,7 +190,7 @@ export function App() {
             </button>
           ))}
         </nav>
-        {folder && (
+        {folder && !connections && (
           <button className="quiet" onClick={() => setDialog({ kind: 'folder', folder, isNew: false })}>
             Изменить папку
           </button>
@@ -195,7 +201,8 @@ export function App() {
         >
           Новая папка
         </button>
-        <button className="primary" onClick={addProject}>Добавить проект</button>
+        <button className="quiet" aria-pressed={connections} onClick={() => setConnections(!connections)}>Подключения</button>
+        <button className="primary" onClick={() => void addProject()}>Добавить проект</button>
         <WindowButtons />
       </header>
 
@@ -205,12 +212,17 @@ export function App() {
         </p>
       )}
 
-      {projects.length === 0 ? (
+      {connections ? (
+        <Connections onError={fail} onCloned={(path) => void addProject(path)} />
+      ) : projects.length === 0 ? (
         <main className="tile welcome">
           <h1>Пока пусто</h1>
           <p>Укажите папку проекта на диске. Prorab определит стек, найдёт README и git, а в самой папке ничего не изменит.</p>
           <p>Проекты из WSL лежат в <code>\\wsl.localhost</code>, их можно добавить так же.</p>
-          <button className="primary" onClick={addProject}>Добавить проект</button>
+          <div className="actions-row">
+            <button className="primary" onClick={() => void addProject()}>Добавить проект</button>
+            <button className="action" onClick={() => setConnections(true)}>Взять из GitHub или GitLab</button>
+          </div>
         </main>
       ) : (
         <div className="tiles">

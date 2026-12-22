@@ -8,7 +8,10 @@ const COLORS = [
   ['#C162DE', 'Пурпурный'], ['#42B3C2', 'Бирюзовый'],
 ] as const
 
-function Modal(props: {
+export const errorText = (e: unknown) =>
+  (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '\w+': (Error: )?/, '')
+
+export function Modal(props: {
   title: string
   submit: string
   remove?: { label: string; confirm: string; run(): Promise<void> }
@@ -21,8 +24,12 @@ function Modal(props: {
   const [error, setError] = useState('')
   useEffect(() => ref.current?.showModal(), [])
 
-  const run = (action: () => Promise<void>) =>
-    action().catch((e) => setError(`Не удалось сохранить: ${e instanceof Error ? e.message : e}`))
+  const [busy, setBusy] = useState(false)
+  const run = (action: () => Promise<void>) => {
+    setBusy(true)
+    setError('')
+    return action().catch((e) => setError(errorText(e))).finally(() => setBusy(false))
+  }
 
   return (
     <dialog ref={ref} className="tile" onClose={props.onClose} aria-label={props.title}>
@@ -41,7 +48,7 @@ function Modal(props: {
             </button>
           )}
           <button type="button" className="quiet" onClick={() => ref.current?.close()}>Отмена</button>
-          <button className="primary">{props.submit}</button>
+          <button className="primary" disabled={busy}>{props.submit}</button>
         </div>
       </form>
     </dialog>

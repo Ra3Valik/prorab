@@ -56,6 +56,14 @@ export type Inspection = {
   summary: string
 }
 
+export type AccountKind = 'github' | 'gitlab'
+export type Account = { id: string; kind: AccountKind; base: string; login: string }
+export type Repo = { name: string; url: string; description: string }
+export type Server = { alias: string; host: string; user: string; port: number }
+export type NewServer = Server & { key: string }
+export type SshKey = { name: string; type: string; comment: string; publicKey: string }
+export type GitSystem = { name: string; version: string; user: string; email: string }
+
 export type Api = {
   load(): Promise<Store>
   save(store: Store): Promise<void>
@@ -71,6 +79,21 @@ export type Api = {
   pickProgram(): Promise<string | null>
   tools(): Promise<ToolStatus[]>
   startTool(id: string): Promise<void>
+  accounts(): Promise<Account[]>
+  addAccount(kind: AccountKind, host: string, token: string): Promise<void>
+  removeAccount(id: string): Promise<void>
+  repos(accountId: string): Promise<Repo[]>
+  /** Спрашивает папку и клонирует. null, если пользователь передумал */
+  clone(accountId: string, url: string): Promise<string | null>
+  checkRemote(projectId: string): Promise<Ping>
+  gitSystems(): Promise<GitSystem[]>
+  servers(): Promise<Server[]>
+  addServer(server: NewServer): Promise<void>
+  checkServer(alias: string, acceptNew: boolean): Promise<Ping & { unknown?: boolean }>
+  fingerprints(alias: string): Promise<string[]>
+  keys(): Promise<SshKey[]>
+  createKey(name: string): Promise<SshKey>
+  copy(text: string): Promise<void>
   windowAction(action: 'minimize' | 'maximize' | 'close'): Promise<void>
 }
 

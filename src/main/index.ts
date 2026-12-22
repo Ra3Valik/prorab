@@ -1,10 +1,13 @@
-import { app, BrowserWindow, dialog, ipcMain, net, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell } from 'electron'
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Api, Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
+import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
+import { checkRemote, cloneRepo, fetchRepos, gitSystems } from './git'
 import { inspect } from './inspect'
 import { createRunner } from './runner'
+import { addServer, checkServer, createKey, fingerprints, listKeys, listServers } from './ssh'
 import { loadStore, saveStore } from './store'
 import { toolPath, toolStatuses } from './tools'
 
@@ -12,6 +15,8 @@ if (!app.requestSingleInstanceLock()) app.quit()
 
 let window: BrowserWindow | null = null
 const storeFile = () => join(app.getPath('userData'), 'prorab.json')
+
+const accountsFile = () => join(app.getPath('userData'), 'accounts.json')
 
 const runner = createRunner((run) => {
   if (window && !window.isDestroyed()) window.webContents.send('run', run)
@@ -101,6 +106,48 @@ const api: Api = {
     if (!path) throw new Error('Программа не найдена. Возможно, она не установлена или перемещена')
     const error = await shell.openPath(path)
     if (error) throw new Error(error)
+  },
+  async accounts() {
+    return listAccounts(accountsFile())
+  },
+  async addAccount(kind, host, token) {
+    await addAccount(accountsFile(), kind, String(host), String(token))
+  },
+  async removeAccount(id) {
+    removeAccount(accountsFile(), id)
+  },
+  async repos(accountId) {
+    return fetchRepos(credentials(accountsFile(), accountId))
+  },
+  async clone(accountId, url) {
+    const result = await dialog.showOpenDialog(window!, {
+      title: 'Куда клонировать',
+      buttonLabel: 'Клонировать сюда',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    const parent = result.filePaths[0]
+    return parent ? cloneRepo(credentials(accountsFile(), accountId), String(url), parent) : null
+  },
+  async checkRemote(projectId) {
+    return checkRemote(findProject(projectId).path)
+  },
+  gitSystems,
+  async servers() {
+    return listServers()
+  },
+  async addServer(server) {
+    addServer(server)
+  },
+  async checkServer(alias, acceptNew) {
+    return checkServer(alias, acceptNew === true)
+  },
+  fingerprints,
+  async keys() {
+    return listKeys()
+  },
+  createKey,
+  async copy(text) {
+    clipboard.writeText(String(text))
   },
   async windowAction(action) {
     if (action === 'minimize') window?.minimize()

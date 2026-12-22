@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { inspect, isThin, originUrl, summarize } from '../src/main/inspect.ts'
+import { createServer } from 'node:http'
+import { cloneRepo, fetchLogin, fetchRepos, gitBase, parseDistros } from '../src/main/git.ts'
+import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
 import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
 import { emptyStore, loadStore, saveStore } from '../src/main/store.ts'
@@ -150,4 +153,43 @@ test('зависимости и список процессов', async () => {
   mkdirSync(join(dir, '.osp'))
   writeFileSync(join(dir, 'compose.yml'), '')
   assert.deepEqual((await inspect(dir)).needs, ['docker', 'ospanel'])
+})
+
+test('серверы из ~/.ssh/config', () => {
+  const list = parseServers('Host *\n  User all\nHost web w2\n\tHostName = 1.2.3.4\n  Port 2222\n  user deploy\nMatch host x\n  User no\n')
+  assert.deepEqual(list, [{ alias: 'web', host: '1.2.3.4', user: 'deploy', port: 2222 }])
+  const server = { alias: 'new', host: 'example.com', user: 'me', port: 22, key: 'id_new' }
+  assert.deepEqual(parseServers(serverBlock(server))[0], { alias: 'new', host: 'example.com', user: 'me', port: 22 })
+  assert.throws(() => serverBlock({ ...server, host: 'a\nProxyCommand calc' }))
+  assert.throws(() => serverBlock({ ...server, alias: '-oProxyCommand=calc' }))
+  assert.throws(() => serverBlock({ ...server, user: 'me\n' }))
+})
+
+test('ответы ssh', () => {
+  assert.equal(explainSsh(0, '').ok, true)
+  assert.equal(explainSsh(1, "Hi me! You've successfully authenticated, but GitHub does not provide shell access.").ok, true)
+  assert.equal(explainSsh(255, 'Host key verification failed.').unknown, true)
+  assert.equal(explainSsh(255, 'WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.').unknown, undefined)
+  assert.equal(explainSsh(255, 'me@h: Permission denied (publickey).').ok, false)
+})
+
+test('git-аккаунты: адрес, вход, список, чужой сервер', async () => {
+  assert.equal(gitBase('github', ''), 'https://github.com')
+  assert.equal(gitBase('gitlab', 'git.example.com/'), 'https://git.example.com')
+  assert.throws(() => gitBase('gitlab', 'http://git.example.com'))
+  assert.deepEqual(parseDistros('U\0b\0u\0n\0t\0u\0\r\ndocker-desktop\r\n'), ['Ubuntu'])
+  const server = createServer((q, r) => {
+    r.statusCode = q.headers.authorization === 'Bearer good' ? 200 : 401
+    r.end(JSON.stringify(q.url!.startsWith('/api/v4/user') ? { username: 'me' } : [{ path_with_namespace: 'g/app', http_url_to_repo: 'x', description: null }]))
+  }).listen(0)
+  try {
+    const base = `http://localhost:${(server.address() as { port: number }).port}`
+    const good = { kind: 'gitlab' as const, base, token: 'good' }
+    assert.equal(await fetchLogin(good), 'me')
+    assert.deepEqual(await fetchRepos(good), [{ name: 'g/app', url: 'x', description: '' }])
+    await assert.rejects(fetchLogin({ ...good, token: 'bad' }), /Токен не подошёл/)
+    await assert.rejects(cloneRepo(good, 'https://evil.example/a.git', temp()), /другого сервера/)
+  } finally {
+    server.close()
+  }
 })

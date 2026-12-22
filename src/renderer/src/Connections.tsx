@@ -1,0 +1,275 @@
+import { useEffect, useState } from 'react'
+import type { Account, AccountKind, GitSystem, Ping, Repo, Server, SshKey } from '../../shared/types'
+import { Modal } from './forms'
+
+type Props = { onError(e: unknown): void; onCloned(path: string): void }
+type Form = 'account' | 'server' | 'key' | { trust: string; prints: string[] }
+
+export function Connections({ onError, onCloned }: Props) {
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [servers, setServers] = useState<Server[]>([])
+  const [keys, setKeys] = useState<SshKey[]>([])
+  const [systems, setSystems] = useState<GitSystem[] | null>(null)
+  const [checks, setChecks] = useState<Record<string, Ping & { unknown?: boolean }>>({})
+  const [form, setForm] = useState<Form | null>(null)
+  const [opened, setOpened] = useState<Account | null>(null)
+  const [copied, setCopied] = useState('')
+
+  const loadAccounts = () => window.prorab.accounts().then(setAccounts, onError)
+  const loadSsh = () => {
+    window.prorab.servers().then(setServers, onError)
+    window.prorab.keys().then(setKeys, onError)
+  }
+  useEffect(() => {
+    void loadAccounts()
+    loadSsh()
+    window.prorab.gitSystems().then(setSystems, onError)
+  }, [])
+
+  function check(alias: string, acceptNew = false) {
+    setChecks((old) => ({ ...old, [alias]: { ok: true, text: 'проверяю…' } }))
+    return window.prorab.checkServer(alias, acceptNew).then((r) => setChecks((old) => ({ ...old, [alias]: r })), onError)
+  }
+
+  const copy = (key: SshKey) => window.prorab.copy(key.publicKey).then(() => setCopied(key.name), onError)
+
+  return (
+    <main className="connections">
+      <section className="tile wide">
+        <h2>Аккаунты git</h2>
+        {accounts.length === 0 && <p>Подключите GitHub или GitLab, чтобы выбирать репозитории из списка. Сами проекты без вас не добавятся.</p>}
+        <ul className="rows">
+          {accounts.map((a) => (
+            <li key={a.id}>
+              <div><b>{a.login}</b><span>{a.base.replace(/^https?:\/\//, '')}</span></div>
+              <button className="action" onClick={() => setOpened(opened?.id === a.id ? null : a)}>
+                {opened?.id === a.id ? 'Скрыть репозитории' : 'Репозитории'}
+              </button>
+              <button
+                className="quiet"
+                onClick={() => window.prorab.removeAccount(a.id).then(() => { setOpened(null); return loadAccounts() }).catch(onError)}
+              >
+                Отключить
+              </button>
+            </li>
+          ))}
+        </ul>
+        {opened && <Repos key={opened.id} account={opened} onError={onError} onCloned={onCloned} />}
+        <button className="action" onClick={() => setForm('account')}>Подключить аккаунт</button>
+      </section>
+
+      <section className="tile">
+        <h2>Серверы</h2>
+        <p>Список из <code>~/.ssh/config</code>. Проверка только входит на сервер и сразу выходит.</p>
+        <ul className="rows">
+          {servers.map((s) => {
+            const result = checks[s.alias]
+            return (
+              <li key={s.alias}>
+                <div>
+                  <b>{s.alias}</b>
+                  <span>{s.user && `${s.user}@`}{s.host}{s.port !== 22 && `:${s.port}`}</span>
+                  {result && <span className={result.text === 'проверяю…' ? '' : result.ok ? 'good' : 'bad'}>{result.text}</span>}
+                </div>
+                {result?.unknown && (
+                  <button className="quiet" onClick={() => window.prorab.fingerprints(s.alias).then((prints) => setForm({ trust: s.alias, prints }), onError)}>
+                    Познакомиться
+                  </button>
+                )}
+                <button className="action" onClick={() => void check(s.alias)}>Проверить</button>
+              </li>
+            )
+          })}
+        </ul>
+        <button className="action" onClick={() => setForm('server')}>Добавить сервер</button>
+      </section>
+
+      <section className="tile">
+        <h2>SSH-ключи</h2>
+        <p>Открытую часть ключа вставляют в настройки GitHub, GitLab или на сервер. Закрытую Prorab не читает.</p>
+        <ul className="rows">
+          {keys.map((k) => (
+            <li key={k.name}>
+              <div><b>{k.name}</b><span>{k.type}{k.comment && `, ${k.comment}`}</span></div>
+              <button className="action" onClick={() => void copy(k)}>{copied === k.name ? 'Скопирован' : 'Копировать открытый'}</button>
+            </li>
+          ))}
+        </ul>
+        <button className="action" onClick={() => setForm('key')}>Создать ключ</button>
+      </section>
+
+      <section className="tile wide">
+        <h2>Git на этом компьютере</h2>
+        {!systems && <p>Проверяю…</p>}
+        <ul className="rows">
+          {systems?.map((s) => (
+            <li key={s.name}>
+              <div>
+                <b>{s.name}</b>
+                {s.version ? <span>git {s.version}</span> : <span className="bad">git не найден</span>}
+                {s.version && (s.email ? <span>коммиты от {s.user || 'без имени'}, {s.email}</span> : <span className="bad">не указана почта для коммитов</span>)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {form === 'account' && (
+        <AccountForm onError={onError} onClose={() => setForm(null)} onDone={async () => { await loadAccounts(); setForm(null) }} />
+      )}
+      {form === 'server' && <ServerForm keys={keys} onClose={() => setForm(null)} onDone={() => { loadSsh(); setForm(null) }} />}
+      {form === 'key' && <KeyForm onClose={() => setForm(null)} onDone={(key) => { loadSsh(); void copy(key); setForm(null) }} />}
+      {typeof form === 'object' && form && (
+        <Modal
+          title="Первое подключение"
+          submit="Отпечаток верный, подключиться"
+          onClose={() => setForm(null)}
+          onSubmit={async () => {
+            setForm(null)
+            await check(form.trust, true)
+          }}
+        >
+          <p>Сверьте отпечаток {form.trust} с тем, что показывает хостинг. Если он не совпадает, подключаться нельзя.</p>
+          {form.prints.length ? form.prints.map((p) => <code key={p}>{p}</code>) : <p className="bad">Сервер не прислал отпечаток.</p>}
+        </Modal>
+      )}
+    </main>
+  )
+}
+
+function Repos({ account, onError, onCloned }: Props & { account: Account }) {
+  const [repos, setRepos] = useState<Repo[] | null>(null)
+  const [query, setQuery] = useState('')
+  const [cloning, setCloning] = useState('')
+  useEffect(() => {
+    window.prorab.repos(account.id).then(setRepos, (e) => { setRepos([]); onError(e) })
+  }, [])
+
+  async function clone(repo: Repo) {
+    setCloning(repo.name)
+    try {
+      const path = await window.prorab.clone(account.id, repo.url)
+      if (path) onCloned(path)
+    } catch (e) {
+      onError(e)
+    } finally {
+      setCloning('')
+    }
+  }
+
+  if (!repos) return <p>Загружаю репозитории…</p>
+  const needle = query.trim().toLowerCase()
+  const visible = repos.filter((r) => `${r.name} ${r.description}`.toLowerCase().includes(needle))
+  return (
+    <>
+      <input type="search" placeholder="Найти репозиторий" aria-label="Найти репозиторий" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <ul className="rows repos">
+        {visible.map((r) => (
+          <li key={r.name}>
+            <div><b>{r.name}</b>{r.description && <span>{r.description}</span>}</div>
+            <button className="action" disabled={!!cloning} onClick={() => void clone(r)}>
+              {cloning === r.name ? 'Клонирую…' : 'Клонировать'}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {visible.length === 0 && <p>{needle ? 'Ничего не нашлось.' : 'Репозиториев нет.'}</p>}
+    </>
+  )
+}
+
+function AccountForm(props: { onClose(): void; onDone(): Promise<void>; onError(e: unknown): void }) {
+  const [kind, setKind] = useState<AccountKind>('github')
+  const [host, setHost] = useState('')
+  const [token, setToken] = useState('')
+  const site = (host.trim() || `${kind}.com`).replace(/^https?:\/\//, '').replace(/\/+$/, '')
+  const tokenPage =
+    kind === 'github'
+      ? `https://${site}/settings/tokens/new?description=Prorab&scopes=repo`
+      : `https://${site}/-/user_settings/personal_access_tokens?name=Prorab&scopes=read_api,read_repository`
+  return (
+    <Modal
+      title="Подключить аккаунт"
+      submit="Подключить"
+      onClose={props.onClose}
+      onSubmit={async () => {
+        await window.prorab.addAccount(kind, host, token)
+        await props.onDone()
+      }}
+    >
+      <label>
+        Сервис
+        <select value={kind} onChange={(e) => setKind(e.target.value as AccountKind)} autoFocus>
+          <option value="github">GitHub</option>
+          <option value="gitlab">GitLab</option>
+        </select>
+      </label>
+      <label>
+        Адрес
+        <input value={host} placeholder={`${kind}.com`} spellCheck={false} onChange={(e) => setHost(e.target.value)} />
+        <small>Заполняйте, только если сервер свой, например git.example.com.</small>
+      </label>
+      <label>
+        Токен доступа
+        <input type="password" value={token} required autoComplete="off" onChange={(e) => setToken(e.target.value)} />
+        <small>
+          {kind === 'github' ? 'Нужно право repo.' : 'Нужны права read_api и read_repository.'} Токен шифруется и остаётся только на этом компьютере.
+        </small>
+      </label>
+      <button type="button" className="link from-readme" onClick={() => window.prorab.openUrl(tokenPage).catch(props.onError)}>
+        Создать токен на {site}
+      </button>
+    </Modal>
+  )
+}
+
+function ServerForm(props: { keys: SshKey[]; onClose(): void; onDone(): void }) {
+  const [s, setS] = useState({ alias: '', host: '', user: '', port: 22, key: '' })
+  const text = (key: 'alias' | 'host' | 'user', label: string, placeholder: string, hint?: string) => (
+    <label>
+      {label}
+      <input value={s[key]} required placeholder={placeholder} spellCheck={false} onChange={(e) => setS({ ...s, [key]: e.target.value.trim() })} />
+      {hint && <small>{hint}</small>}
+    </label>
+  )
+  return (
+    <Modal
+      title="Новый сервер"
+      submit="Добавить сервер"
+      onClose={props.onClose}
+      onSubmit={async () => {
+        await window.prorab.addServer(s)
+        props.onDone()
+      }}
+    >
+      {text('alias', 'Название', 'my-vps', 'Короткое имя латиницей. Его же можно писать в терминале: ssh my-vps.')}
+      {text('host', 'Адрес', '203.0.113.10')}
+      {text('user', 'Пользователь', 'root')}
+      <label>
+        Порт
+        <input type="number" min={1} max={65535} required value={s.port || ''} onChange={(e) => setS({ ...s, port: Number(e.target.value) })} />
+      </label>
+      <label>
+        Ключ
+        <select value={s.key} onChange={(e) => setS({ ...s, key: e.target.value })}>
+          <option value="">По умолчанию</option>
+          {props.keys.map((k) => <option key={k.name}>{k.name}</option>)}
+        </select>
+        <small>Сервер допишется в ~/.ssh/config, прежний файл сохранится рядом.</small>
+      </label>
+    </Modal>
+  )
+}
+
+function KeyForm(props: { onClose(): void; onDone(key: SshKey): void }) {
+  const [name, setName] = useState('')
+  return (
+    <Modal title="Новый SSH-ключ" submit="Создать и скопировать" onClose={props.onClose} onSubmit={async () => props.onDone(await window.prorab.createKey(name))}>
+      <label>
+        Имя файла
+        <input value={name} required autoFocus placeholder="my-vps" spellCheck={false} onChange={(e) => setName(e.target.value.trim())} />
+        <small>Ключ появится в ~/.ssh без пароля, открытая часть сразу окажется в буфере обмена.</small>
+      </label>
+    </Modal>
+  )
+}
