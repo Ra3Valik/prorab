@@ -3,10 +3,11 @@ import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { inspect, isThin, originUrl } from '../src/main/inspect.ts'
+import { inspect, isThin, originUrl, summarize } from '../src/main/inspect.ts'
 import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
 import { emptyStore, loadStore, saveStore } from '../src/main/store.ts'
+import { parseProcesses } from '../src/main/tools.ts'
 import { normalizeTelegram, normalizeUrl } from '../src/shared/url.ts'
 
 const temp = () => mkdtempSync(join(tmpdir(), 'prorab-'))
@@ -67,7 +68,8 @@ test('старый файл данных без новых полей читае
   writeFileSync(file, JSON.stringify({ version: 1, folders: [], projects: [old] }))
   const { store, backup } = loadStore(file)
   assert.equal(backup, undefined)
-  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false })
+  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false, needs: null })
+  assert.deepEqual(store.tools, [])
 })
 
 test('username бота', async () => {
@@ -133,4 +135,19 @@ test('адрес из лога', () => {
   assert.equal(findUrl('  Local:   http://localhost:5173/\n'), 'http://localhost:5173/')
   assert.equal(findUrl('app listening on :::3000\n'), 'http://localhost:3000')
   assert.equal(findUrl('build finished in 1200 ms'), null)
+})
+
+test('описание из README', () => {
+  const badge = '[![CI](https://x/a.svg)](https://x)'
+  assert.equal(summarize(`# Имя\n\n${badge}\n\n- пункт списка подлиннее\n\n**Списки** того, что [вы](https://x) пробовали.\n\nЕщё`), 'Списки того, что вы пробовали.')
+  assert.equal(summarize('```sh\nnpm install something long\n```\n'), '')
+  assert.ok(summarize('слово '.repeat(100)).length <= 201)
+})
+
+test('зависимости и список процессов', async () => {
+  assert.ok(parseProcesses('"ospanel.exe","12","Console","1","9 K"\r\n').has('ospanel.exe'))
+  const dir = temp()
+  mkdirSync(join(dir, '.osp'))
+  writeFileSync(join(dir, 'compose.yml'), '')
+  assert.deepEqual((await inspect(dir)).needs, ['docker', 'ospanel'])
 })

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Command, Folder, Inspection, Ping, Project, Run } from '../../shared/types'
+import type { Command, Folder, Inspection, Ping, Project, Run, ToolStatus } from '../../shared/types'
 
 const CRANE = String.raw`
      _|\____________
@@ -70,10 +70,67 @@ function PingStatus({ url, onError }: { url: string; onError(e: unknown): void }
   return <span className={ping ? (ping.ok ? 'good' : 'bad') : 'dim'}>{ping?.text ?? 'проверяю…'}</span>
 }
 
+function Needs({ ids, onError }: { ids: string[]; onError(e: unknown): void }) {
+  const [tools, setTools] = useState<ToolStatus[] | null>(null)
+  const [waiting, setWaiting] = useState<string[]>([])
+  const refresh = () => window.prorab.tools().then(setTools, onError)
+
+  useEffect(() => {
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [])
+
+  // Программы стартуют не сразу, поэтому после нажатия две минуты следим за ними
+  useEffect(() => {
+    if (!waiting.length) return
+    const poll = setInterval(refresh, 3000)
+    const stop = setTimeout(() => setWaiting([]), 120_000)
+    return () => {
+      clearInterval(poll)
+      clearTimeout(stop)
+    }
+  }, [waiting])
+  useEffect(() => {
+    setWaiting((old) => {
+      const left = old.filter((id) => !tools?.find((t) => t.id === id)?.running)
+      return left.length === old.length ? old : left
+    })
+  }, [tools])
+
+  if (!tools) return <span className="dim">проверяю…</span>
+  return (
+    <ul className="needs">
+      {tools.filter((t) => ids.includes(t.id)).map((t) => (
+        <li key={t.id}>
+          {t.name}{' '}
+          {t.running ? (
+            <span className="good">работает</span>
+          ) : waiting.includes(t.id) ? (
+            <span className="dim">запускается…</span>
+          ) : t.installed ? (
+            <>
+              <span className="bad">не запущен</span>{' '}
+              <button
+                className="link"
+                onClick={() => window.prorab.startTool(t.id).then(() => setWaiting((old) => [...old, t.id]), onError)}
+              >
+                запустить {t.name}
+              </button>
+            </>
+          ) : (
+            <span className="bad">не установлен</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function ProjectView(props: {
   project: Project
   folder: Folder | undefined
-  onEdit(telegram: string): void
+  onEdit(patch: Partial<Project>, summary: string): void
   onError(e: unknown): void
   runs: Run[]
   onStart(command: string): void
@@ -131,7 +188,8 @@ export function ProjectView(props: {
   const isBot = project.tags.includes('бот')
   const telegram = project.telegram || (isBot && found?.telegram) || ''
   const [bot, miniApp] = telegram.split('/')
-  const onEdit = () => props.onEdit(telegram)
+  const needs = project.needs ?? found?.needs ?? []
+  const onEdit = () => props.onEdit({ telegram, needs }, found?.summary ?? '')
   const unset = <button className="link" onClick={onEdit}>указать</button>
   const localUrl = project.localUrl || runs.find((r) => r.running && r.url)?.url
   const address = (url: string) => <>{link(url)} <PingStatus key={`${listening}${checks}`} url={url} onError={onError} /></>
@@ -162,7 +220,8 @@ export function ProjectView(props: {
           <dl>
             {(bot || isBot) && <><dt>Telegram</dt><dd>{bot ? <>{link(`https://t.me/${bot}`, `@${bot}`)}{miniApp && <>, {link(`https://t.me/${telegram}`, 'Mini App')}</>}</> : unset}</dd></>}
             <dt>Локально</dt><dd>{localUrl ? address(localUrl) : <>{unset}{main && <span className="dim"> или запустите проект, адрес найдётся сам</span>}</>}</dd>
-            <dt>На сервере</dt><dd>{project.stagingUrl ? address(project.stagingUrl) : unset}</dd>
+            <dt>На сервере</dt><dd>{project.stagingUrl ? address(project.stagingUrl) : <>{unset}<span className="dim">, чтобы видеть, жив ли проект</span></>}</dd>
+            {needs.length > 0 && <><dt>Нужны</dt><dd><Needs key={needs.join()} ids={needs} onError={onError} /></dd></>}
             <dt>На диске</dt>
             <dd>
               {found && !found.exists ? (
@@ -181,9 +240,11 @@ export function ProjectView(props: {
             {setup && action(setup, 'Установить зависимости', 'Прервать установку', 'primary')}
             {main && action(main, 'Запустить', 'Остановить', setup ? 'action' : 'primary')}
             {test && action(test, 'Прогнать тесты', 'Прервать тесты')}
-            <button className="action" onClick={() => (localUrl || project.stagingUrl ? setChecks(checks + 1) : onEdit())}>Проверить адреса</button>
+            {(localUrl || project.stagingUrl) && (
+              <button className="action" title="Проверить, отвечает ли проект локально и на сервере" onClick={() => setChecks(checks + 1)}>Проверить адреса</button>
+            )}
             {bot && <button className="action" onClick={() => openTelegram(bot)}>Открыть бота</button>}
-            {miniApp && <button className="action" onClick={() => openTelegram(telegram)}>Открыть Mini App</button>}
+            {miniApp && <button className="action" title="Если Telegram пишет, что приложение не найдено, создайте его в BotFather командой /newapp" onClick={() => openTelegram(telegram)}>Открыть Mini App</button>}
             {commands.length > 0 && <button className="quiet" onClick={() => setTab('run')}>Все команды</button>}
             {found?.exists && commands.length === 0 && <button className="quiet" onClick={onEdit}>Добавить команду запуска</button>}
           </div>

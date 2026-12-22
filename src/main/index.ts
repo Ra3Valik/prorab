@@ -6,6 +6,7 @@ import { normalizeUrl } from '../shared/url'
 import { inspect } from './inspect'
 import { createRunner } from './runner'
 import { loadStore, saveStore } from './store'
+import { toolPath, toolStatuses } from './tools'
 
 if (!app.requestSingleInstanceLock()) app.quit()
 
@@ -83,6 +84,23 @@ const api: Api = {
   },
   async stop(projectId, command) {
     runner.stop(projectId, command)
+  },
+  async pickProgram() {
+    const result = await dialog.showOpenDialog(window!, {
+      title: 'Программа',
+      properties: ['openFile'],
+      filters: process.platform === 'win32' ? [{ name: 'Программы', extensions: ['exe'] }] : [],
+    })
+    return result.filePaths[0] ?? null
+  },
+  async tools() {
+    return toolStatuses(loadStore(storeFile()).store.tools)
+  },
+  async startTool(id) {
+    const path = await toolPath(id, loadStore(storeFile()).store.tools)
+    if (!path) throw new Error('Программа не найдена. Возможно, она не установлена или перемещена')
+    const error = await shell.openPath(path)
+    if (error) throw new Error(error)
   },
   async windowAction(action) {
     if (action === 'minimize') window?.minimize()

@@ -13,6 +13,9 @@ const api: Bridge = {
   runs: () => ipcRenderer.invoke('runs'),
   start: (projectId, command) => ipcRenderer.invoke('start', projectId, command),
   stop: (projectId, command) => ipcRenderer.invoke('stop', projectId, command),
+  pickProgram: () => ipcRenderer.invoke('pickProgram'),
+  tools: () => ipcRenderer.invoke('tools'),
+  startTool: (id) => ipcRenderer.invoke('startTool', id),
   windowAction: (action) => ipcRenderer.invoke('windowAction', action),
   onRun(callback) {
     const listener = (_event: unknown, run: Run) => callback(run)

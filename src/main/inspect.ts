@@ -35,6 +35,27 @@ export function isThin(text: string): boolean {
   return prose.length < 200
 }
 
+/** Первый абзац README, похожий на описание, без разметки и не длиннее 200 знаков. */
+export function summarize(text: string): string {
+  const blocks = text.replace(/^(```|~~~)[\s\S]*?^\1.*$/gm, '').replace(/<!--[\s\S]*?-->/g, '').split(/\n\s*\n/)
+  for (const block of blocks) {
+    const prose = block
+      .replace(/^#+ .*$/gm, '')
+      .replace(/\[?!\[[^\]]*\]\([^)]*\)(\]\([^)]*\))?/g, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/<[^>]*>/g, '')
+      .replace(/\*\*|__|`/g, '')
+      .trim()
+    if (prose.length < 20 || /^([-*+>|]|\d+\.)\s?/.test(prose)) continue
+    const line = prose.replace(/\s+/g, ' ')
+    if (line.length <= 200) return line
+    const cut = line.slice(0, 200)
+    const sentence = cut.match(/^.{40,}[.!?](?=\s)/)?.[0]
+    return sentence ?? `${cut.slice(0, cut.lastIndexOf(' '))}…`
+  }
+  return ''
+}
+
 /** Адрес origin без логина и токена, ссылкой на веб-страницу, если она выводится из адреса. */
 export function originUrl(config: string): string | null {
   const section = config.match(/\[remote "origin"\]([^[]*)/)?.[1]
@@ -62,7 +83,7 @@ const NODE_STACK: [string, string][] = [
 export async function inspect(path: string): Promise<Inspection> {
   const result: Inspection = {
     exists: false, readme: null, stack: [], tags: [], description: '', branch: null, remote: null,
-    telegram: '', envMissing: false, commands: [],
+    telegram: '', envMissing: false, commands: [], needs: [], summary: '',
   }
   let files: string[]
   let dirs: string[]
@@ -116,6 +137,9 @@ export async function inspect(path: string): Promise<Inspection> {
   result.telegram =
     readme.match(/t\.me\/(\w{2,29}bot\/\w{3,30})\b/i)?.[1] ??
     readme.match(/(?:t\.me\/|@)(\w{2,29}bot)\b/i)?.[1] ?? envExample.match(/^\w*BOT_(?:USER)?NAME\s*=\s*["']?@?(\w{2,29}bot)\b/im)?.[1] ?? ''
+  result.summary = summarize(readme)
+  if (result.stack.includes('Docker')) result.needs.push('docker')
+  if (dirs.includes('.osp') || /[\\/]ospanel[\\/]home[\\/]/i.test(path)) result.needs.push('ospanel')
   result.envMissing = has('.env.example') && !has('.env')
   result.commands = detectCommands({
     files, dirs, pkg, python: result.stack.includes('Python'), windows: process.platform === 'win32' && !parseWslPath(path),

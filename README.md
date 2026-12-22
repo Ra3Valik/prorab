@@ -28,6 +28,7 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Run and stop.** Commands are detected from `package.json`, Composer, Artisan, Django, Python entry points, Go, Cargo and Docker Compose. You can add your own.
 - **Live output.** Every command has its own log, exit status and a link to the local server once it is listening.
 - **Tests** in one click.
+- **Dependencies.** See whether Docker, OSPanel or any other program a project needs is running, and start it from the project card.
 - **WSL.** Projects under `\\wsl.localhost` run inside their own distribution.
 - **Address checks.** See whether the project responds locally and on its server, and how fast. The local address is taken from the log.
 - **Telegram bots and Mini Apps.** Links are picked up from the README or `.env.example`, so you can open the bot or its Mini App straight from the project.
@@ -98,13 +99,13 @@ git push --follow-tags
 
 - [x] **Workspace:** folders, tags, project card, README
 - [x] **Running:** start and stop, logs, tests, address checks, WSL
-- [ ] **Dependencies:** start Docker Desktop, OSPanel and other tools a project needs
+- [x] **Dependencies:** start Docker Desktop, OSPanel and other tools a project needs
 - [ ] **Git and SSH:** multiple GitHub and GitLab accounts, self-hosted GitLab, SSH keys, servers
 - [ ] **Local pipelines:** run GitHub Actions and GitLab CI on your own machine
 - [ ] **Account:** sync between devices, install a project from the cloud
 - [ ] **Tasks and groups:** due dates, progress, running related services together
 - [ ] **Project ideas:** start with just a description, key features and tasks, no folder needed. When it is time to build, connect git, create the repository and deploy staging right from the idea
-- [ ] **AI:** ideas, project analysis and README drafts via Claude Code CLI or the Claude API
+- [ ] **AI:** ideas, project analysis, README drafts and translation of project descriptions via Claude Code CLI or the Claude API
 - [ ] **Staging:** create staging environments on your own servers
 - [ ] **Distribution:** auto-updates, macOS and Linux builds
 - [ ] **Asana** integration

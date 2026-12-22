@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Folder, Project } from '../../shared/types'
+import type { Folder, Project, Tool } from '../../shared/types'
 import { normalizeTelegram, normalizeUrl } from '../../shared/url'
 
 const TAGS = ['приложение', 'сайт', 'бот', 'api', 'библиотека']
@@ -53,8 +53,10 @@ export function ProjectForm(props: {
   isNew: boolean
   folders: Folder[]
   knownTags: string[]
+  tools: Tool[]
+  summary: string
   onClose(): void
-  onSave(project: Project): Promise<void>
+  onSave(project: Project, tools: Tool[]): Promise<void>
   onRemove(): Promise<void>
 }) {
   const [p, setP] = useState(props.project)
@@ -68,6 +70,19 @@ export function ProjectForm(props: {
   }
 
   const [commands, setCommands] = useState(p.commands.join('\n'))
+
+  const [custom, setCustom] = useState(props.tools)
+  const needs = p.needs ?? []
+  const toolChoices = [{ id: 'docker', name: 'Docker' }, { id: 'ospanel', name: 'OSPanel' }, ...custom]
+
+  async function addProgram() {
+    const path = await window.prorab.pickProgram()
+    if (!path) return
+    const known = custom.find((t) => t.path.toLowerCase() === path.toLowerCase())
+    const tool = known ?? { id: crypto.randomUUID(), name: path.split(/[\\/]/).pop()!.replace(/\.exe$/i, ''), path }
+    if (!known) setCustom([...custom, tool])
+    set({ needs: [...new Set([...needs, tool.id])] })
+  }
 
   const isBot = p.tags.includes('бот')
 
@@ -104,11 +119,16 @@ export function ProjectForm(props: {
           telegram: normalizeTelegram(p.telegram) ?? '',
           commands: [...new Set(commands.split('\n').map((c) => c.trim()).filter(Boolean))],
           trusted: p.trusted && p.path === props.project.path,
-        })
+        }, custom)
       }
     >
       <label>Название<input value={p.name} required pattern=".*\S.*" autoFocus onChange={(e) => set({ name: e.target.value })} /></label>
       <label>Описание<input value={p.description} onChange={(e) => set({ description: e.target.value })} /></label>
+      {props.summary && props.summary !== p.description && (
+        <button type="button" className="link from-readme" title={props.summary} onClick={() => set({ description: props.summary })}>
+          Взять описание из README
+        </button>
+      )}
       <div className="field" role="group" aria-label="Теги">
         Что это за проект
         <div className="tags">
@@ -164,8 +184,8 @@ export function ProjectForm(props: {
             }}
           />
           <small>
-            Обычный бот: @my_bot. Бот с Mini App: t.me/my_bot/app, где app это короткое имя приложения из BotFather. На странице
-            проекта появятся кнопки, которые открывают их в Telegram.
+            Обычный бот: @my_bot. Бот с Mini App: t.me/my_bot/app, где app это короткое имя приложения из BotFather. Если
+            Telegram пишет, что приложение не найдено, его ещё нет в BotFather: создайте командой /newapp.
           </small>
         </label>
       )}
@@ -185,6 +205,23 @@ export function ProjectForm(props: {
           ? 'Публичный адрес, куда Telegram шлёт обновления или где лежит Mini App. По нему видно, жив ли бот на сервере.'
           : 'Стейджинг или рабочий сайт: адрес, который открывается из интернета. По нему видно, жив ли проект.',
       )}
+      <div className="field" role="group" aria-label="Что должно работать">
+        Что должно работать до запуска
+        <div className="tags">
+          {toolChoices.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={needs.includes(t.id)}
+              onClick={() => set({ needs: needs.includes(t.id) ? needs.filter((n) => n !== t.id) : [...needs, t.id] })}
+            >
+              {t.name}
+            </button>
+          ))}
+          <button type="button" onClick={() => void addProgram()}>Другая программа…</button>
+        </div>
+        <small>На странице проекта будет видно, запущены ли они, и появится кнопка запуска.</small>
+      </div>
       <label>
         Папка в Prorab
         <select value={p.folderId ?? ''} onChange={(e) => set({ folderId: e.target.value || null })}>

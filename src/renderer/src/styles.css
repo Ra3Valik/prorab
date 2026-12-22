@@ -180,3 +180,4 @@ dialog { max-height: 94vh; }
 dialog form { max-height: calc(94vh - 60px); overflow-y: auto; padding: 2px; }
 textarea { resize: vertical; }
 form .actions { position: sticky; bottom: -2px; margin: 0; padding: 10px 0 2px; background: var(--tile); }
+.from-readme { justify-self: start; margin-top: -8px; }

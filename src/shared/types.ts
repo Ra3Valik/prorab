@@ -15,9 +15,16 @@ export type Project = {
   commands: string[]
   /** Пользователь разрешил запускать команды из этой папки */
   trusted: boolean
+  /** Что должно работать до запуска: id программ. null значит «как определил Prorab» */
+  needs: string[] | null
 }
 
-export type Store = { version: 1; folders: Folder[]; projects: Project[] }
+/** Своя программа, добавленная пользователем */
+export type Tool = { id: string; name: string; path: string }
+
+export type ToolStatus = { id: string; name: string; running: boolean; installed: boolean }
+
+export type Store = { version: 1; folders: Folder[]; projects: Project[]; tools: Tool[] }
 
 export type Command = { kind: 'setup' | 'start' | 'test' | 'other'; command: string }
 
@@ -44,6 +51,9 @@ export type Inspection = {
   telegram: string
   envMissing: boolean
   commands: Command[]
+  needs: string[]
+  /** Первый содержательный абзац README */
+  summary: string
 }
 
 export type Api = {
@@ -58,6 +68,9 @@ export type Api = {
   runs(): Promise<Run[]>
   start(projectId: string, command: string): Promise<void>
   stop(projectId: string, command: string): Promise<void>
+  pickProgram(): Promise<string | null>
+  tools(): Promise<ToolStatus[]>
+  startTool(id: string): Promise<void>
   windowAction(action: 'minimize' | 'maximize' | 'close'): Promise<void>
 }
 

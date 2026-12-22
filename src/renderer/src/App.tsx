@@ -3,7 +3,7 @@ import type { Folder, Project, Run, Store } from '../../shared/types'
 import { FolderForm, ProjectForm, TrustDialog } from './forms'
 import { ProjectView } from './ProjectView'
 
-type Dialog = { kind: 'project'; project: Project; isNew: boolean } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
+type Dialog = { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -93,7 +93,7 @@ export function App() {
       const project: Project = {
         id: crypto.randomUUID(),
         name: path.split(/[\\/]/).filter(Boolean).pop() ?? path,
-        description: found.description,
+        description: found.description || found.summary,
         path,
         folderId,
         tags: found.tags,
@@ -102,8 +102,9 @@ export function App() {
         telegram: found.telegram,
         commands: [],
         trusted: false,
+        needs: found.needs,
       }
-      setDialog({ kind: 'project', project, isNew: true })
+      setDialog({ kind: 'project', project, isNew: true, summary: found.summary })
     } catch (e) {
       fail(e)
     }
@@ -258,7 +259,7 @@ export function App() {
               key={selected.id + selected.path}
               project={selected}
               folder={folders.find((f) => f.id === selected.folderId)}
-              onEdit={(telegram) => setDialog({ kind: 'project', project: { ...selected, telegram }, isNew: false })}
+              onEdit={(patch, summary) => setDialog({ kind: 'project', project: { ...selected, ...patch }, isNew: false, summary })}
               onError={fail}
               runs={runs.filter((r) => r.projectId === selected.id)}
               onStart={(command) => start(selected, command)}
@@ -275,8 +276,11 @@ export function App() {
           folders={folders}
           knownTags={[...new Set(projects.flatMap((p) => p.tags))]}
           onClose={() => setDialog(null)}
-          onSave={async (project) => {
-            await save({ ...store, projects: [...projects.filter((p) => p.id !== project.id), project] })
+          tools={store.tools}
+          onSave={async (project, tools) => {
+            const next = [...projects.filter((p) => p.id !== project.id), project]
+            // Свои программы, которые больше никому не нужны, забываем
+            await save({ ...store, projects: next, tools: tools.filter((t) => next.some((p) => p.needs?.includes(t.id))) })
             if (dialog.isNew) reveal(project)
             setDialog(null)
           }}
