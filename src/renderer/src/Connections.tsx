@@ -4,7 +4,7 @@ import type { Account, AccountKind, GitCheck, GitSystem, Ping, Repo, Server, Ssh
 import { Modal } from './forms'
 
 type Props = { onError(e: unknown): void; onCloned(path: string): void }
-type Form = 'account' | 'server' | 'key' | { trust: string; prints: string[] }
+type Form = 'account' | 'server' | 'key' | { identity: GitSystem } | { trust: string; prints: string[] }
 
 export function Connections({ onError, onCloned }: Props) {
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -22,10 +22,11 @@ export function Connections({ onError, onCloned }: Props) {
     window.prorab.servers().then(setServers, onError)
     window.prorab.keys().then(setKeys, onError)
   }
+  const loadGit = () => window.prorab.gitSystems().then(setSystems, onError)
   useEffect(() => {
     void loadAccounts()
     loadSsh()
-    window.prorab.gitSystems().then(setSystems, onError)
+    void loadGit()
   }, [])
 
   function check(alias: string, acceptNew = false) {
@@ -120,6 +121,7 @@ export function Connections({ onError, onCloned }: Props) {
                 {s.version && (s.email ? <span>{tr('коммиты от {user}, {email}', { user: s.user || tr('без имени'), email: s.email })}</span> : <span className="bad">{tr('не указана почта для коммитов')}</span>)}
                 {Array.isArray(result) && result.map((r) => <span key={r.name} className={r.ok ? 'good' : 'bad'}>{r.name}: {r.text}</span>)}
               </div>
+              {s.version && <button className="quiet" onClick={() => setForm({ identity: s })}>{tr('Изменить подпись')}</button>}
               {s.version && (
                 <button className="action" disabled={result === 'checking'} onClick={() => checkGit(s)}>
                   {result === 'checking' ? tr('Проверяю…') : tr('Проверить коммит и пуш')}
@@ -135,7 +137,10 @@ export function Connections({ onError, onCloned }: Props) {
       )}
       {form === 'server' && <ServerForm keys={keys} onClose={() => setForm(null)} onDone={() => { loadSsh(); setForm(null) }} />}
       {form === 'key' && <KeyForm onClose={() => setForm(null)} onDone={(key) => { loadSsh(); void copy(key); setForm(null) }} />}
-      {typeof form === 'object' && form && (
+      {typeof form === 'object' && form && 'identity' in form && (
+        <IdentityForm system={form.identity} onClose={() => setForm(null)} onDone={async () => { await loadGit(); setForm(null) }} />
+      )}
+      {typeof form === 'object' && form && 'trust' in form && (
         <Modal
           title={tr('Первое подключение')}
           submit={tr('Отпечаток верный, подключиться')}
@@ -287,6 +292,29 @@ function KeyForm(props: { onClose(): void; onDone(key: SshKey): void }) {
         {tr('Имя файла')}
         <input value={name} required autoFocus placeholder="my-vps" spellCheck={false} onChange={(e) => setName(e.target.value.trim())} />
         <small>{tr('Ключ появится в ~/.ssh без пароля, открытая часть сразу окажется в буфере обмена.')}</small>
+      </label>
+    </Modal>
+  )
+}
+
+function IdentityForm({ system, onClose, onDone }: { system: GitSystem; onClose(): void; onDone(): Promise<void> }) {
+  const [user, setUser] = useState(system.user)
+  const [email, setEmail] = useState(system.email)
+  return (
+    <Modal
+      title={tr('Подпись коммитов: {name}', { name: system.name })}
+      submit={tr('Сохранить')}
+      onClose={onClose}
+      onSubmit={async () => {
+        await window.prorab.setIdentity(system.distro, user, email)
+        await onDone()
+      }}
+    >
+      <label>{tr('Имя')}<input value={user} required autoFocus onChange={(e) => setUser(e.target.value)} /></label>
+      <label>
+        {tr('Почта')}
+        <input type="email" value={email} required onChange={(e) => setEmail(e.target.value)} />
+        <small>{tr('Действует для всех новых коммитов в этой системе. Если у проекта указана своя почта, останется она.')}</small>
       </label>
     </Modal>
   )

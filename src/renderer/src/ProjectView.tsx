@@ -32,6 +32,7 @@ const GROUPS: [Command['kind'], Key][] = [
   ['setup', 'Подготовка'],
   ['start', 'Запуск'],
   ['test', 'Тесты'],
+  ['pipeline', 'Пайплайн на этом компьютере'],
   ['other', 'Остальное'],
 ]
 
@@ -209,6 +210,7 @@ export function ProjectView(props: {
   const setup = commands.find((c) => c.kind === 'setup')
   const main = commands.find((c) => c.kind === 'start')
   const test = commands.find((c) => c.kind === 'test')
+  const pipeline = commands.find((c) => c.kind === 'pipeline')
   const isBot = isBotProject(project.tags)
   const telegram = project.telegram || (isBot && found?.telegram) || ''
   const [bot, miniApp] = telegram.split('/')
@@ -271,6 +273,7 @@ export function ProjectView(props: {
             {setup && action(setup, tr('Установить зависимости'), tr('Прервать установку'), 'primary')}
             {main && action(main, tr('Запустить'), tr('Остановить'), setup ? 'action' : 'primary')}
             {test && action(test, tr('Прогнать тесты'), tr('Прервать тесты'))}
+            {pipeline && action(pipeline, tr('Прогнать пайплайн'), tr('Прервать пайплайн'))}
             {(local.length > 0 || project.stagingUrl) && (
               <button className="action" title={tr('Проверить, отвечает ли проект локально и на сервере')} onClick={() => setChecks(checks + 1)}>{tr('Проверить адреса')}</button>
             )}
@@ -300,8 +303,9 @@ export function ProjectView(props: {
                       const last = runs.find((r) => r.command === c.command)
                       return (
                         <div key={c.command} className="command" aria-current={run?.command === c.command}>
-                          <button className="name" disabled={!last} onClick={() => setShown(c.command)}>
-                            {c.command}
+                          <button className="name" title={c.command} disabled={!last} onClick={() => setShown(c.command)}>
+                            {c.title ?? c.command}
+                            {!!c.skipped?.length && <small>{tr('Локально пропустим: {steps}', { steps: c.skipped.join(', ') })}</small>}
                             {last && <small>{runStatus(last)}</small>}
                           </button>
                           <button className="action" onClick={() => toggle(c.command)} aria-label={last?.running ? tr('Остановить {command}', { command: c.command }) : tr('Запустить {command}', { command: c.command })}>

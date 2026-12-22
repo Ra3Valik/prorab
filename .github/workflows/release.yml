@@ -15,6 +15,11 @@ jobs:
       - name: Tag matches package.json version
         shell: bash
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - name: Release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
@@ -22,6 +27,6 @@ jobs:
       # electron-builder uploads files in parallel and may create two releases for one tag
       - name: Publish release
         shell: bash
-        run: gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.exe.blockmap dist/latest.yml --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.exe.blockmap dist/latest.yml --verify-tag --title "Prorab ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

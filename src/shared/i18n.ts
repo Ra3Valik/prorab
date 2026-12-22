@@ -110,6 +110,17 @@ const en = {
   'Дополнить README': 'Extend README',
   'Создать README': 'Create README',
 
+  'Пайплайн на этом компьютере': 'Pipeline on this computer',
+  'Прогнать пайплайн': 'Run pipeline',
+  'Прервать пайплайн': 'Cancel pipeline',
+  'Локально пропустим: {steps}': 'Skipped locally: {steps}',
+  'Первый прогон пайплайна': 'First pipeline run',
+  'Скачать и запустить': 'Download and run',
+  'Prorab скачает с GitHub программу act (9 МБ), она выполняет GitHub Actions в Docker. При первом прогоне Docker загрузит образ Ubuntu, около 600 МБ.':
+    'Prorab will download act (9 MB) from GitHub, a program that runs GitHub Actions in Docker. On the first run Docker pulls an Ubuntu image of about 600 MB.',
+  'Выкатка, шаги с секретами и шаги с Docker не выполняются. Файлы из .gitignore, например .env, и ваши токены пайплайн не получит.':
+    'Deployment, steps with secrets and steps with Docker are not run. The pipeline does not get your tokens or files listed in .gitignore, such as .env.',
+
   // Формы
   'Синий': 'Blue',
   'Зелёный': 'Green',
@@ -187,6 +198,15 @@ const en = {
   'Git на этом компьютере': 'Git on this computer',
   'Проверка делает пробный коммит во временной папке и пробует войти на сервер git с правом записи. В проекты и на сервер ничего не попадает.':
     'The check makes a test commit in a temporary folder and tries to log in to the git server with write access. Nothing is added to your projects or the server.',
+  'Подпись коммитов: {name}': 'Commit identity: {name}',
+  'Изменить подпись': 'Edit identity',
+  'Имя': 'Name',
+  'Почта': 'Email',
+  'Действует для всех новых коммитов в этой системе. Если у проекта указана своя почта, останется она.':
+    'Applies to all new commits on this system. A project with its own email keeps it.',
+  'Неверная почта': 'Invalid email',
+  'Неверное имя': 'Invalid name',
+  'git сохранил не то, что вы ввели. Уберите необычные символы': 'git saved something different from what you entered. Remove unusual characters',
   'Проверить коммит и пуш': 'Test commit and push',
   'Проверяю…': 'Checking…',
   'git не найден': 'git not found',
@@ -237,6 +257,13 @@ const en = {
   'библиотека': 'library',
 
   // Системная часть
+  'вызывает другой workflow': 'calls another workflow',
+  'нужна Windows или macOS': 'needs Windows or macOS',
+  'выкатка': 'deployment',
+  'Для этой системы нет готовой программы act': 'There is no act build for this system',
+  'Не удалось скачать act. Проверьте интернет и попробуйте ещё раз': 'Could not download act. Check your connection and try again',
+  'Скачанный файл act повреждён или подменён, он не сохранён': 'The downloaded act file is damaged or was tampered with, so it was not saved',
+  'Не удалось распаковать act': 'Could not unpack act',
   'Неверный формат данных': 'Invalid data format',
   'Проект не найден': 'Project not found',
   'Такой адрес открыть нельзя': 'This address cannot be opened',

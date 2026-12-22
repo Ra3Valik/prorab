@@ -28,7 +28,13 @@ export type ToolStatus = { id: string; name: string; running: boolean; installed
 
 export type Store = { version: 1; language: Language; folders: Folder[]; projects: Project[]; tools: Tool[] }
 
-export type Command = { kind: 'setup' | 'start' | 'test' | 'other'; command: string }
+export type Command = {
+  kind: 'setup' | 'start' | 'test' | 'pipeline' | 'other'
+  command: string
+  /** Только у пайплайна: название и шаги, которые локально не выполняются */
+  title?: string
+  skipped?: string[]
+}
 
 export type Run = {
   projectId: string
@@ -84,6 +90,9 @@ export type Api = {
   services(projectId: string): Promise<Service[]>
   runs(): Promise<Run[]>
   start(projectId: string, command: string): Promise<void>
+  /** Нужно ли сначала скачать act, чтобы выполнить эту команду */
+  needsAct(projectId: string, command: string): Promise<boolean>
+  installAct(projectId: string): Promise<void>
   stop(projectId: string, command: string): Promise<void>
   pickProgram(): Promise<string | null>
   tools(): Promise<ToolStatus[]>
@@ -98,6 +107,7 @@ export type Api = {
   gitSystems(): Promise<GitSystem[]>
   /** Пробный коммит и пробный пуш в проекты этой системы. Ничего не отправляет */
   checkGit(distro: string | null): Promise<GitCheck[]>
+  setIdentity(distro: string | null, user: string, email: string): Promise<void>
   servers(): Promise<Server[]>
   addServer(server: NewServer): Promise<void>
   checkServer(alias: string, acceptNew: boolean): Promise<Ping & { unknown?: boolean }>

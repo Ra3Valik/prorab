@@ -1,6 +1,6 @@
 {
   "name": "prorab",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "license": "MIT",
   "description": "Desktop dashboard for your own projects: folders, one-click run, logs, addresses and README in one window",
@@ -59,5 +59,8 @@
     "remark-gfm": "^4.0.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
   }
 }

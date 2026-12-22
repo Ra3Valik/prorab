@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.4.0
+
+- Run GitHub Actions on your own computer in Docker with [act](https://github.com/nektos/act). Deployment, steps with secrets and steps with Docker are skipped, and your tokens are not passed on.
+- Change the name and email for commits separately in Windows and every WSL distribution.
+
+## 0.3.1
+
+- Docker projects list every web page they expose, such as the site and the RabbitMQ dashboard, with page titles.
+- New commit and push check for git in Windows and every WSL distribution. Nothing is sent to the server.
+- Language moved to the new settings window. Default folders and tags are translated along with it.
+
+## 0.3.0
+
+- Connect several GitHub and GitLab accounts, including self-hosted GitLab, and clone repositories into Prorab.
+- Servers from `~/.ssh/config`: check the login, add a server, create an SSH key.
+- See the git version and identity in Windows and WSL.
+- English interface.
+
+## 0.2.0
+
+- Run and stop projects, with live output and one-click tests. Works inside WSL too.
+- See whether Docker, OSPanel and other required programs are running, and start them.
+- Check that a project responds locally and on its server.
+- Open Telegram bots and Mini Apps from the project card.
+- Custom title bar.
+
+## 0.1.0
+
+- First release: folders, tags, search, project card with the detected stack, README viewer and drafts.

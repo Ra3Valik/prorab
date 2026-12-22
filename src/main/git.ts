@@ -153,6 +153,18 @@ export async function checkGit(distro: string | null, projects: { name: string; 
   ])
 }
 
+/** Меняет имя и почту для коммитов во всей системе (git config --global) */
+export async function setIdentity(distro: string | null, user: string, email: string): Promise<void> {
+  if (!/^[^\s@<>-][^\s@<>]*@[^\s@<>]+$/.test(email)) throw new Error(tr('Неверная почта'))
+  if (!user || /^-|[<>\r\n]/.test(user)) throw new Error(tr('Неверное имя'))
+  for (const [key, value] of [['user.name', user], ['user.email', email]] as const) {
+    const result = await gitIn(distro, undefined, ['config', '--global', key, value])
+    if (result.code !== 0) throw new Error(explainGit(result))
+    // wsl.exe меняет некоторые символы, поэтому сверяем, что записалось именно это
+    if ((await gitIn(distro, undefined, ['config', '--global', key])).out.trim() !== value) throw new Error(tr('git сохранил не то, что вы ввели. Уберите необычные символы'))
+  }
+}
+
 export const parseDistros = (output: string) =>
   output.replaceAll('\0', '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('docker-desktop'))
 

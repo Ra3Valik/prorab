@@ -53,10 +53,11 @@ export function createRunner(onChange: (run: Run) => void) {
 
   return {
     list: () => [...items.values()].map((i) => i.run),
-    start(projectId: string, cwd: string, command: string) {
+    /** shell это то, что выполнится на самом деле, если оно отличается от показанной команды */
+    start(projectId: string, cwd: string, command: string, shell = command, onEnd?: () => void) {
       if (items.get(key(projectId, command))?.run.running) return
       const run: Run = { projectId, command, running: true, stopped: false, code: null, log: '', url: null }
-      const child = launch(cwd, command)
+      const child = launch(cwd, shell)
       items.set(key(projectId, command), { run, child })
 
       let timer: NodeJS.Timeout | null = null
@@ -70,8 +71,9 @@ export function createRunner(onChange: (run: Run) => void) {
           .replace(/\r\n/g, '\n')
           .replace(/^bash: (cannot set terminal process group|no job control).*\n/gm, '')
         run.log = (run.log + text).slice(-MAX_LOG)
-        // Compose пишет в лог порты внутри контейнеров, снаружи они другие. Адреса найдёт docker.ts
-        if (!/\bdocker[ -]compose\b/.test(command)) run.url ??= findUrl(run.log)
+        // Compose пишет в лог порты внутри контейнеров, снаружи они другие. Адреса найдёт docker.ts.
+        // У пайплайна адреса тоже внутри контейнера
+        if (shell === command && !/\bdocker[ -]compose\b/.test(command)) run.url ??= findUrl(run.log)
         timer ??= setTimeout(flush, 100)
       }
       for (const stream of [child.stdout!, child.stderr!]) stream.setEncoding('utf8').on('data', append)
@@ -80,6 +82,7 @@ export function createRunner(onChange: (run: Run) => void) {
         run.running = false
         run.code = code
         flush()
+        onEnd?.()
       }
       child.on('error', (e) => {
         append(`${e.message}\n`)

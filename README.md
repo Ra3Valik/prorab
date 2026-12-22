@@ -28,10 +28,11 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Run and stop.** Commands are detected from `package.json`, Composer, Artisan, Django, Python entry points, Go, Cargo and Docker Compose. You can add your own.
 - **Live output.** Every command has its own log, exit status and a link to the local server once it is listening.
 - **Tests** in one click.
+- **Local pipelines.** Run GitHub Actions in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker.
 - **Dependencies.** See whether Docker, OSPanel or any other program a project needs is running, and start it from the project card.
 - **Git accounts.** Connect several GitHub and GitLab accounts, including self-hosted GitLab, and clone a repository straight into Prorab.
 - **SSH.** Servers come from your `~/.ssh/config`. Check that you can log in, add a server or create a key.
-- **Git health.** See the git version and identity in Windows and every WSL distribution. Test that commits and pushes work in each of them without sending anything.
+- **Git health.** See the git version and identity in Windows and every WSL distribution. Change the identity, and test that commits and pushes work in each of them without sending anything.
 - **WSL.** Projects under `\\wsl.localhost` run inside their own distribution.
 - **Address checks.** See whether the project responds locally and on its server, and how fast. The local address is taken from the log. For Docker Compose projects Prorab lists every web page the containers expose, such as the site and the RabbitMQ dashboard.
 - **Telegram bots and Mini Apps.** Links are picked up from the README or `.env.example`, so you can open the bot or its Mini App straight from the project.
@@ -93,7 +94,7 @@ Your data is stored in `prorab.json` inside the app data folder (`%APPDATA%\pror
 
 ### Releases
 
-GitHub Actions builds a release for every version tag. The tag must match the version in `package.json`.
+GitHub Actions builds a release for every version tag. The tag must match the version in `package.json`, and `CHANGELOG.md` must have a section for it: that section becomes the release description.
 
 ```bash
 pnpm version minor
@@ -106,7 +107,8 @@ git push --follow-tags
 - [x] **Running:** start and stop, logs, tests, address checks, WSL
 - [x] **Dependencies:** start Docker Desktop, OSPanel and other tools a project needs
 - [x] **Git and SSH:** multiple GitHub and GitLab accounts, self-hosted GitLab, SSH keys, servers
-- [ ] **Local pipelines:** run GitHub Actions and GitLab CI on your own machine
+- [x] **Local pipelines:** run GitHub Actions on your own machine
+- [ ] **GitLab CI** on your own machine
 - [ ] **Account:** sync between devices, install a project from the cloud
 - [ ] **Tasks and groups:** due dates, progress, running related services together
 - [ ] **Project ideas:** start with just a description, key features and tasks, no folder needed. When it is time to build, connect git, create the repository and deploy staging right from the idea
@@ -120,6 +122,7 @@ git push --follow-tags
 - Commands run with your user's permissions, so Prorab asks for confirmation before the first run in each project.
 - The interface is sandboxed and can only call a fixed set of actions.
 - Access tokens are encrypted by the operating system and stored only on your computer. They are never written to a repository's git config. Private SSH keys are never read.
+- Local pipelines run in containers without access to Docker, your GitHub token or files listed in `.gitignore`. The download of act is verified by checksum.
 - HTML inside a README is not rendered.
 - Credentials embedded in a git remote URL are never shown, and `.env` files are never read.
 - A corrupted data file is kept as a copy instead of being overwritten.

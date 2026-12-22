@@ -6,8 +6,9 @@ import type { Api, Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
 import { dockerServices } from './docker'
-import { checkGit, checkRemote, cloneRepo, fetchRepos, gitSystems, wslDistros } from './git'
+import { checkGit, checkRemote, cloneRepo, fetchRepos, gitSystems, setIdentity, wslDistros } from './git'
 import { inspect } from './inspect'
+import { hasAct, installAct, preparePipeline } from './pipelines'
 import { createRunner } from './runner'
 import { addServer, checkServer, createKey, fingerprints, listKeys, listServers } from './ssh'
 import { loadStore, saveStore } from './store'
@@ -24,6 +25,15 @@ const runner = createRunner((run) => {
   if (window && !window.isDestroyed()) window.webContents.send('run', run)
 })
 
+const actDir = () => join(app.getPath('userData'), 'act')
+/** Уборка за пайплайнами, которые ещё идут */
+const cleanups = new Set<() => Promise<void>>()
+
+async function findCommand(project: Project, command: string) {
+  if (project.commands.includes(command)) return { kind: 'start' }
+  return (await inspect(project.path)).commands.find((c) => c.command === command)
+}
+
 function findProject(id: unknown): Project {
   const project = loadStore(storeFile()).store.projects.find((p) => p.id === id)
   if (!project) throw new Error(tr('Проект не найден'))
@@ -34,6 +44,10 @@ function openUrl(url: string) {
   const safe = normalizeUrl(url)
   if (safe) return shell.openExternal(safe)
   throw new Error(tr('Такой адрес открыть нельзя'))
+}
+
+async function knownSystem(distro: string | null) {
+  if (distro !== null && !(await wslDistros()).includes(distro)) throw new Error(tr('Такой системы нет'))
 }
 
 const api: Api = {
@@ -92,9 +106,19 @@ const api: Api = {
   async start(projectId, command) {
     const project = findProject(projectId)
     if (!project.trusted) throw new Error(tr('Сначала разрешите запуск команд для этого проекта'))
-    const known = [...project.commands, ...(await inspect(project.path)).commands.map((c) => c.command)]
-    if (!known.includes(command)) throw new Error(tr('Такой команды в проекте больше нет'))
-    runner.start(project.id, project.path, command)
+    const found = await findCommand(project, command)
+    if (!found) throw new Error(tr('Такой команды в проекте больше нет'))
+    if (found.kind !== 'pipeline') return runner.start(project.id, project.path, command)
+    const { shell, clean } = await preparePipeline(actDir(), project.path, command)
+    cleanups.add(clean)
+    runner.start(project.id, project.path, command, shell, () => void clean().finally(() => cleanups.delete(clean)))
+  },
+  async needsAct(projectId, command) {
+    const project = findProject(projectId)
+    return (await findCommand(project, command))?.kind === 'pipeline' && !hasAct(actDir(), project.path)
+  },
+  async installAct(projectId) {
+    await installAct(actDir(), findProject(projectId).path)
   },
   async stop(projectId, command) {
     runner.stop(projectId, command)
@@ -142,10 +166,14 @@ const api: Api = {
   },
   gitSystems,
   async checkGit(distro) {
-    if (distro !== null && !(await wslDistros()).includes(distro)) throw new Error(tr('Такой системы нет'))
+    await knownSystem(distro)
     const { projects } = loadStore(storeFile()).store
     const remotes = await Promise.all(projects.map(async (p) => (await inspect(p.path)).remote))
     return checkGit(distro, projects.filter((_p, i) => remotes[i]))
+  },
+  async setIdentity(distro, user, email) {
+    await knownSystem(distro)
+    await setIdentity(distro, String(user).trim(), String(email).trim())
   },
   async servers() {
     return listServers()
@@ -201,7 +229,14 @@ app.on('second-instance', () => {
 app.on('activate', () => window ?? createWindow())
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
 
-app.on('before-quit', () => runner.stopAll())
+app.on('before-quit', (event) => {
+  runner.stopAll()
+  if (!cleanups.size) return
+  event.preventDefault()
+  const all = [...cleanups]
+  cleanups.clear()
+  void Promise.allSettled(all.map((clean) => clean())).then(() => app.quit())
+})
 
 app.whenReady().then(() => {
   setLanguage(languageOf(app.getLocale()))

@@ -2,10 +2,10 @@ import { languageOf, setLanguage, switchLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { Folder, Project, Run, Store } from '../../shared/types'
 import { Connections } from './Connections'
-import { errorText, FolderForm, ProjectForm, SettingsForm, TrustDialog } from './forms'
+import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
 import { ProjectView } from './ProjectView'
 
-type Dialog = { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
+type Dialog = { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -77,9 +77,14 @@ export function App() {
     setStore(next)
   }
 
-  function start(project: Project, command: string) {
+  async function start(project: Project, command: string) {
     if (!project.trusted) return setDialog({ kind: 'trust', project, command })
-    window.prorab.start(project.id, command).catch(fail)
+    try {
+      if (await window.prorab.needsAct(project.id, command)) return setDialog({ kind: 'act', project, command })
+      await window.prorab.start(project.id, command)
+    } catch (e) {
+      fail(e)
+    }
   }
 
   async function addProject(ready?: string) {
@@ -284,7 +289,7 @@ export function App() {
               onEdit={(patch, summary) => setDialog({ kind: 'project', project: { ...selected, ...patch }, isNew: false, summary })}
               onError={fail}
               runs={runs.filter((r) => r.projectId === selected.id)}
-              onStart={(command) => start(selected, command)}
+              onStart={(command) => void start(selected, command)}
             />
           ) : (
             <div />
@@ -331,9 +336,24 @@ export function App() {
             const project = { ...dialog.project, trusted: true }
             await save({ ...store, projects: projects.map((p) => (p.id === project.id ? project : p)) })
             setDialog(null)
-            start(project, dialog.command)
+            void start(project, dialog.command)
           }}
         />
+      )}
+      {dialog?.kind === 'act' && (
+        <Modal
+          title={tr('Первый прогон пайплайна')}
+          submit={tr('Скачать и запустить')}
+          onClose={() => setDialog(null)}
+          onSubmit={async () => {
+            await window.prorab.installAct(dialog.project.id)
+            setDialog(null)
+            void start(dialog.project, dialog.command)
+          }}
+        >
+          <p>{tr('Prorab скачает с GitHub программу act (9 МБ), она выполняет GitHub Actions в Docker. При первом прогоне Docker загрузит образ Ubuntu, около 600 МБ.')}</p>
+          <p>{tr('Выкатка, шаги с секретами и шаги с Docker не выполняются. Файлы из .gitignore, например .env, и ваши токены пайплайн не получит.')}</p>
+        </Modal>
       )}
       {dialog?.kind === 'folder' && (
         <FolderForm

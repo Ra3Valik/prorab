@@ -8,6 +8,7 @@ import { inspect, isThin, originUrl, summarize } from '../src/main/inspect.ts'
 import { createServer } from 'node:http'
 import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros } from '../src/main/git.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
+import { planWorkflow } from '../src/main/pipelines.ts'
 import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
 import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
@@ -267,4 +268,38 @@ test('проверка git: коммит и пуш, в репозиторий н
   assert.equal(git(bare, 'for-each-ref'), '')
   assert.match(explainGit({ err: 'git@github.com: Permission denied (publickey).\nfatal: Could not read', out: '' }), /SSH-ключ/)
   assert.match(explainGit({ err: 'Command failed: wsl.exe', out: '' }), /вовремя/)
+})
+
+test('пайплайн: выкатка, секреты и Docker выключаются, остальное не меняется', () => {
+  const plan = planWorkflow(`
+name: CI
+on: { push: { branches: [main] }, pull_request: }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: 3.10 }
+      - run: npm test
+      - run: npm run build -- --release
+      - { name: Выкатить на сервер, run: ./go.sh }
+      - run: rsync -a dist/ host:/srv
+      - run: ./upload.sh
+        env: { KEY: "\${{ secrets.KEY }}" }
+      - { run: gh api /, env: { T: "\${{ secrets.GITHUB_TOKEN }}" } }
+      - run: docker compose down -v
+  prod: { needs: build, runs-on: ubuntu-latest, environment: production, steps: [{ run: ./x }] }
+  win: { runs-on: windows-latest, steps: [{ run: dir }] }
+  shared: { uses: ./.github/workflows/other.yml }
+`)!
+  assert.equal(plan.event, 'pull_request')
+  assert.deepEqual(plan.jobs[0]!.skipped, ['Выкатить на сервер', 'rsync -a dist/ host:/srv', './upload.sh', 'docker compose down -v'])
+  assert.deepEqual(plan.jobs.map((j) => !!j.problem), [false, true, true, true])
+  const jobs = plan.doc.toJS().jobs
+  assert.deepEqual(jobs.build.steps.map((s: { if?: boolean }) => s.if), [undefined, undefined, undefined, undefined, false, false, false, undefined, false])
+  assert.equal(jobs.prod.if, false)
+  assert.match(String(plan.doc), /python-version: 3\.10 /)
+  assert.equal(planWorkflow('on: schedule\njobs: { a: { steps: [] } }'), null)
+  assert.equal(planWorkflow(': ['), null)
 })
