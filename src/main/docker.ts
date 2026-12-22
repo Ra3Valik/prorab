@@ -1,4 +1,5 @@
-import type { Service } from '../shared/types'
+import { tr } from '../shared/i18n.ts'
+import type { Containers, Service } from '../shared/types'
 import { exec } from './exec.ts'
 import { parseWslPath } from './runner.ts'
 
@@ -10,15 +11,17 @@ const FORMAT = ['ID', 'Ports', 'Label "com.docker.compose.service"', 'Label "com
 
 export type Published = { id: string; name: string; port: number; inner: number }
 
-/** Опубликованные порты контейнеров, запущенных из этой папки или вложенных в неё */
-export function parseContainers(output: string, dir: string): Published[] {
+/** Контейнеры, запущенные из этой папки или вложенных в неё, и их открытые порты */
+export function parseContainers(output: string, dir: string): { ids: string[]; ports: Published[] } {
   const normal = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '')
   // В Windows регистр в путях не важен, в Linux важен
   const same = (path: string) => (/^[a-z]:/i.test(path) ? normal(path).toLowerCase() : normal(path)) + '/'
+  const ids: string[] = []
   const found = new Map<number, Published>()
   for (const line of output.split(/\r?\n/)) {
-    const [id, ports, name, from] = line.split('\t')
-    if (!id || !ports || !name || !from || !same(from).startsWith(same(dir))) continue
+    const [id, ports = '', name = '', from] = line.split('\t')
+    if (!id || !from || !same(from).startsWith(same(dir))) continue
+    ids.push(id)
     // Соседние порты docker склеивает: 0.0.0.0:8000-8002->8000-8002/tcp
     for (const [, first, last, inner] of ports.matchAll(/:(\d+)(?:-(\d+))?->(\d+)(?:-\d+)?\/tcp/g)) {
       for (let port = Number(first); port <= Number(last ?? first); port++) {
@@ -26,7 +29,7 @@ export function parseContainers(output: string, dir: string): Published[] {
       }
     }
   }
-  return [...found.values()].sort((a, b) => a.port - b.port)
+  return { ids, ports: [...found.values()].sort((x, y) => x.port - y.port) }
 }
 
 const known = new Map<string, Service>()
@@ -54,14 +57,27 @@ export async function probe({ id, name, port, inner }: Published): Promise<Servi
   }
 }
 
-/** Сайты, которые сейчас открыты в контейнерах проекта */
-export async function dockerServices(path: string): Promise<Service[]> {
+async function findContainers(path: string) {
   const args = ['ps', '--no-trunc', '--format', FORMAT]
   const wsl = parseWslPath(path)
-  let found = parseContainers((await exec('docker', args)).out, wsl?.path ?? path)
+  const system = (...rest: string[]) => exec('docker', rest, { timeout: 120_000 })
+  const found = parseContainers((await system(...args)).out, wsl?.path ?? path)
+  if (!wsl || found.ids.length) return { ...found, docker: system }
   // Docker может быть установлен только внутри WSL
-  if (wsl && !found.length) {
-    found = parseContainers((await exec('wsl.exe', ['-d', wsl.distro, '--exec', 'docker', ...args])).out, wsl.path)
-  }
-  return (await Promise.all(found.map(probe))).filter((s) => s !== null)
+  const inside = (...rest: string[]) => exec('wsl.exe', ['-d', wsl.distro, '--exec', 'docker', ...rest], { timeout: 120_000 })
+  return { ...parseContainers((await inside(...args)).out, wsl.path), docker: inside }
+}
+
+/** Сколько контейнеров проекта работает и какие сайты в них открыты */
+export async function containers(path: string): Promise<Containers> {
+  const { ids, ports } = await findContainers(path)
+  return { running: ids.length, sites: (await Promise.all(ports.map(probe))).filter((s) => s !== null) }
+}
+
+/** Останавливает контейнеры, но не удаляет: данные и сами контейнеры остаются */
+export async function stopContainers(path: string): Promise<void> {
+  const { ids, docker } = await findContainers(path)
+  if (!ids.length) return
+  const result = await docker('stop', ...ids)
+  if (result.code !== 0) throw new Error(result.err.trim().split('\n').pop() || tr('Не удалось остановить контейнеры'))
 }

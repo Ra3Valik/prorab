@@ -26,7 +26,10 @@ export type Tool = { id: string; name: string; path: string }
 
 export type ToolStatus = { id: string; name: string; running: boolean; installed: boolean }
 
-export type Store = { version: 1; language: Language; folders: Folder[]; projects: Project[]; tools: Tool[] }
+/** Закреплённые проекты по спискам: ключ это id папки или 'all'. Порядок задаёт сам массив projects */
+export type Pins = Record<string, string[]>
+
+export type Store = { version: 1; language: Language; folders: Folder[]; projects: Project[]; tools: Tool[]; pins: Pins }
 
 export type Command = {
   kind: 'setup' | 'start' | 'test' | 'pipeline' | 'other'
@@ -48,6 +51,8 @@ export type Run = {
 
 /** Сайт в контейнере проекта. name это заголовок страницы или имя сервиса */
 export type Service = { name: string; url: string }
+
+export type Containers = { running: number; sites: Service[] }
 
 export type Ping = { ok: boolean; text: string }
 
@@ -86,8 +91,8 @@ export type Api = {
   openFolder(projectId: string): Promise<void>
   openUrl(url: string): Promise<void>
   ping(url: string): Promise<Ping>
-  /** Сайты, открытые сейчас в контейнерах проекта */
-  services(projectId: string): Promise<Service[]>
+  containers(projectId: string): Promise<Containers>
+  stopContainers(projectId: string): Promise<void>
   runs(): Promise<Run[]>
   start(projectId: string, command: string): Promise<void>
   /** Нужно ли сначала скачать act, чтобы выполнить эту команду */

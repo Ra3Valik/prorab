@@ -39,7 +39,16 @@ const en = {
   'Стандартные папки и теги тоже переведутся, свои останутся как есть.':
     'The default folders and tags are translated too. Your own stay as they are.',
 
+  'Закрепить': 'Pin',
+  'Открепить': 'Unpin',
+  'Закрепить {name}': 'Pin {name}',
+  'Открепить {name}': 'Unpin {name}',
+  'Закрепить в этой папке': 'Pin in this folder',
+
   // Страница проекта
+  'Останавливаю…': 'Stopping…',
+  'Остановить контейнеры ({count})': 'Stop containers ({count})',
+  'Не удалось остановить контейнеры': 'Could not stop the containers',
   'О проекте': 'Project',
   'Что делает проект и для кого он.': 'What the project does and who it is for.',
   'Стек': 'Stack',

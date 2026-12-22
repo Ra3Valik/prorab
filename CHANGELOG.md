@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- Drag projects to reorder them, and pin them separately in the full list and in each folder.
+- Stopping a Docker Compose project now stops its containers. Containers started from a terminal can be stopped too.
+- The stack is detected in subfolders as well.
+- Fixed the commit check failing on Windows with a permission error.
+
 ## 0.4.0
 
 - Run GitHub Actions on your own computer in Docker with [act](https://github.com/nektos/act). Deployment, steps with secrets and steps with Docker are skipped, and your tokens are not passed on.

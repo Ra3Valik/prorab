@@ -12,6 +12,7 @@ export const emptyStore = (): Store => ({
   ],
   projects: [],
   tools: [],
+  pins: {},
 })
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
@@ -25,6 +26,8 @@ export function assertStore(v: unknown): asserts v is Store {
     (v.language === 'ru' || v.language === 'en') &&
     Array.isArray(v.folders) &&
     v.folders.every((f) => hasStrings(f, ['id', 'name', 'color'])) &&
+    isObject(v.pins) &&
+    Object.values(v.pins).every((ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string')) &&
     Array.isArray(v.tools) &&
     v.tools.every((t) => hasStrings(t, ['id', 'name', 'path'])) &&
     Array.isArray(v.projects) &&
@@ -52,6 +55,9 @@ export function loadStore(file: string): { store: Store; backup?: string } {
     store.tools ??= []
     store.language ??= 'ru'
     store.projects = store.projects.map((p: object) => ({ telegram: '', commands: [], trusted: false, needs: null, ...p }))
+    // До появления ручного порядка список шёл по алфавиту
+    if (!store.pins) store.projects.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'ru'))
+    store.pins ??= {}
     assertStore(store)
     return { store }
   } catch {

@@ -1,5 +1,6 @@
 import { tr } from '../shared/i18n.ts'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AccountKind, GitCheck, GitSystem, Ping, Repo } from '../shared/types'
@@ -131,7 +132,8 @@ async function tryCommit(distro: string | null): Promise<Ping> {
     if (result.code === 0) result = await gitIn(distro, dir, ['commit', '--allow-empty', '-q', '-m', 'Prorab check'])
     return result.code === 0 ? { ok: true, text: tr('проходит') } : { ok: false, text: explainGit(result) }
   } finally {
-    if (distro === null) rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+    // rmSync в Electron на Windows падает на файлах git «только для чтения». Мусор в temp не повод для ошибки
+    if (distro === null) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
     else if (/^\/tmp\/tmp\.\w+$/.test(dir)) await exec('wsl.exe', ['-d', distro, '--exec', 'rm', '-rf', dir])
   }
 }

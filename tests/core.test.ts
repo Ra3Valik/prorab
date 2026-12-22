@@ -8,12 +8,14 @@ import { inspect, isThin, originUrl, summarize } from '../src/main/inspect.ts'
 import { createServer } from 'node:http'
 import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros } from '../src/main/git.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
+import { moveProject, ordered, togglePin } from '../src/shared/order.ts'
 import { planWorkflow } from '../src/main/pipelines.ts'
 import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
 import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
 import { emptyStore, loadStore, saveStore } from '../src/main/store.ts'
 import { parseProcesses } from '../src/main/tools.ts'
+import type { Project, Store } from '../src/shared/types.ts'
 import { languageOf, setLanguage, switchLanguage, tr, translations } from '../src/shared/i18n.ts'
 import { normalizeTelegram, normalizeUrl } from '../src/shared/url.ts'
 
@@ -221,9 +223,11 @@ test('docker: порты контейнеров проекта и поиск с�
     row('c', '0.0.0.0:9999->80/tcp', 'other', '/home/me/shop-old'),
     row('d', '0.0.0.0:7777->80/tcp', 'win', 'C:\\Work\\App'),
   ].join('\n')
-  const ports = (dir: string) => parseContainers(output, dir).map((p) => [p.name, p.port, p.inner])
+  const ports = (dir: string) => parseContainers(output, dir).ports.map((p) => [p.name, p.port, p.inner])
   assert.deepEqual(ports('/home/me/shop'), [['rabbit', 5672, 5672], ['web', 8000, 80], ['web', 8001, 81], ['rabbit', 15672, 15672]])
   assert.deepEqual(ports('c:/work/app/'), [['win', 7777, 80]])
+
+  assert.deepEqual(parseContainers(output + '\n' + row('w', '', 'worker', '/home/me/shop'), '/home/me/shop').ids, ['a', 'b', 'w'])
 
   let status = 502
   let hits = 0
@@ -302,4 +306,28 @@ jobs:
   assert.match(String(plan.doc), /python-version: 3\.10 /)
   assert.equal(planWorkflow('on: schedule\njobs: { a: { steps: [] } }'), null)
   assert.equal(planWorkflow(': ['), null)
+})
+
+test('порядок и закрепление проектов', () => {
+  const start: Store = { ...emptyStore(), projects: ['a', 'b', 'c', 'd'].map((id) => ({ id })) as unknown as Project[] }
+  const show = (s: Store, view = 'all') => ordered(s.projects, s.pins[view]).map((p) => p.id).join('')
+  const pinned = togglePin(start, 'all', 'c')
+  assert.equal(show(pinned), 'cabd')
+  assert.equal(show(pinned, 'work'), 'abcd')
+  assert.equal(show(moveProject(start, 'all', 'd', 'a', false)), 'dabc')
+  assert.equal(show(moveProject(start, 'all', 'a', 'c', true)), 'bcad')
+  // Перетащили к закреплённым: проект тоже закрепился
+  assert.deepEqual(moveProject(pinned, 'all', 'd', 'c', false).pins.all, ['c', 'd'])
+  assert.equal(show(moveProject(pinned, 'all', 'd', 'c', false)), 'dcab')
+  assert.deepEqual(moveProject(pinned, 'all', 'c', 'b', true).pins.all, [])
+  assert.equal(show(togglePin(pinned, 'all', 'c')), 'abcd')
+})
+
+test('стек находится и в подпапках', async () => {
+  const dir = temp()
+  for (const d of ['shop', 'vendor']) mkdirSync(join(dir, d))
+  writeFileSync(join(dir, 'docker-compose.yml'), '')
+  writeFileSync(join(dir, 'shop/composer.json'), '{"require":{"laravel/framework":"*"}}')
+  writeFileSync(join(dir, 'vendor/go.mod'), '')
+  assert.deepEqual((await inspect(dir)).stack, ['PHP', 'Laravel', 'Docker'])
 })

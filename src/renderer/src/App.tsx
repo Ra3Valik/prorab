@@ -1,3 +1,4 @@
+import { moveProject, ordered, togglePin } from '../../shared/order'
 import { languageOf, setLanguage, switchLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { Folder, Project, Run, Store } from '../../shared/types'
@@ -66,11 +67,19 @@ export function App() {
   const inFolder = projects.filter((p) => !folderId || p.folderId === folderId)
   const tags = [...new Set(inFolder.flatMap((p) => p.tags))].sort((a, b) => a.localeCompare(b, 'ru'))
   const activeTag = tag && tags.includes(tag) ? tag : null
-  const visible = inFolder
+  const view = folderId ?? 'all'
+  const pins = store?.pins[view] ?? []
+  const visible = ordered(inFolder, pins)
     .filter((p) => !activeTag || p.tags.includes(activeTag))
     .filter((p) => [p.name, p.description, p.path, ...p.tags].some((s) => s.toLowerCase().includes(needle)))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
   const selected = visible.find((p) => p.id === selectedId) ?? visible[0]
+
+  const [drag, setDrag] = useState<{ id: string; over: string } | null>(null)
+  /** Нижнюю половину списка тянут вверх и ставят перед целью, верхнюю вниз и ставят после */
+  const move = (id: string, target: string) => {
+    const index = (p: string) => visible.findIndex((x) => x.id === p)
+    save(moveProject(store!, view, id, target, index(id) < index(target))).catch(fail)
+  }
 
   async function save(next: Store) {
     await window.prorab.save(next)
@@ -141,6 +150,12 @@ export function App() {
       }
       if (connections) return
       const typing = (e.target as HTMLElement).matches('input, textarea, select')
+      if (e.altKey && !typing && selected && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault()
+        const target = visible[visible.indexOf(selected) + (e.key === 'ArrowUp' ? -1 : 1)]
+        if (target) move(selected.id, target.id)
+        return setSelectedId(selected.id)
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const inSearch = e.target === search.current
       if (inSearch && e.key === 'Escape') {
@@ -260,7 +275,15 @@ export function App() {
             )}
             <ul>
               {visible.map((p) => (
-                <li key={p.id}>
+                <li
+                  key={p.id}
+                  draggable
+                  className={drag && drag.over === p.id && drag.id !== p.id ? (visible.findIndex((x) => x.id === drag.id) < visible.indexOf(p) ? 'drop-after' : 'drop-before') : undefined}
+                  onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDrag({ id: p.id, over: p.id }) }}
+                  onDragOver={(e) => { if (!drag) return; e.preventDefault(); if (drag.over !== p.id) setDrag({ ...drag, over: p.id }) }}
+                  onDrop={(e) => { e.preventDefault(); if (drag && drag.id !== p.id) move(drag.id, p.id) }}
+                  onDragEnd={() => setDrag(null)}
+                >
                   <button
                     id={`p-${p.id}`}
                     aria-current={p === selected}
@@ -270,6 +293,17 @@ export function App() {
                     <b>{p.name}</b>
                     {runs.some((r) => r.projectId === p.id && r.running) && <em>{tr('запущен')}</em>}
                     <span>{p.description || p.path}</span>
+                  </button>
+                  <button
+                    className="pin"
+                    aria-pressed={pins.includes(p.id)}
+                    aria-label={pins.includes(p.id) ? tr('Открепить {name}', { name: p.name }) : tr('Закрепить {name}', { name: p.name })}
+                    title={pins.includes(p.id) ? tr('Открепить') : folder ? tr('Закрепить в этой папке') : tr('Закрепить')}
+                    onClick={() => save(togglePin(store, view, p.id)).catch(fail)}
+                  >
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <path d="M5 1.5h6M6 1.5v5L3.5 9.5h9L10 6.5v-5M8 9.5v5" />
+                    </svg>
                   </button>
                 </li>
               ))}
@@ -315,7 +349,7 @@ export function App() {
           onClose={() => setDialog(null)}
           tools={store.tools}
           onSave={async (project, tools) => {
-            const next = [...projects.filter((p) => p.id !== project.id), project]
+            const next = dialog.isNew ? [project, ...projects] : projects.map((p) => (p.id === project.id ? project : p))
             // Свои программы, которые больше никому не нужны, забываем
             await save({ ...store, projects: next, tools: tools.filter((t) => next.some((p) => p.needs?.includes(t.id))) })
             if (dialog.isNew) reveal(project)

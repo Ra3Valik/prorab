@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { stripVTControlCharacters } from 'node:util'
 import type { Run } from '../shared/types'
 
+export const isCompose = (command: string) => /\bdocker[ -]compose\b/.test(command)
 const MAX_LOG = 100_000
 const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+[^\s'"<>)\]]*/
 const LISTENING = /\b(?:listening|running|started|serving)\b[^\n]*?[:\s](\d{4,5})\b/i
@@ -73,7 +74,7 @@ export function createRunner(onChange: (run: Run) => void) {
         run.log = (run.log + text).slice(-MAX_LOG)
         // Compose пишет в лог порты внутри контейнеров, снаружи они другие. Адреса найдёт docker.ts.
         // У пайплайна адреса тоже внутри контейнера
-        if (shell === command && !/\bdocker[ -]compose\b/.test(command)) run.url ??= findUrl(run.log)
+        if (shell === command && !isCompose(command)) run.url ??= findUrl(run.log)
         timer ??= setTimeout(flush, 100)
       }
       for (const stream of [child.stdout!, child.stderr!]) stream.setEncoding('utf8').on('data', append)

@@ -3,7 +3,7 @@ import { isBotProject, tr, type Key } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Command, Folder, Inspection, Ping, Project, Run, Service, ToolStatus } from '../../shared/types'
+import type { Command, Folder, Inspection, Ping, Containers, Project, Run, Service, ToolStatus } from '../../shared/types'
 
 const CRANE = String.raw`
      _|\____________
@@ -186,14 +186,15 @@ export function ProjectView(props: {
   ]
   // Меняется, когда сервер поднялся или остановился: повод проверить локальный адрес заново
   const listening = runs.filter((r) => r.running).map((r) => r.command + r.url).join()
-  const [services, setServices] = useState<Service[]>([])
+  const [{ running: containers, sites: services }, setContainers] = useState<Containers>({ running: 0, sites: [] })
+  const [stopping, setStopping] = useState(false)
   useEffect(() => {
     let live = true
     let busy = false
     const refresh = () => {
       if (busy) return
       busy = true
-      window.prorab.services(project.id).then((s) => live && setServices(s), onError).finally(() => (busy = false))
+      window.prorab.containers(project.id).then((c) => live && setContainers(c), onError).finally(() => (busy = false))
     }
     refresh()
     // Контейнеры поднимаются не сразу, поэтому первые две минуты смотрим чаще
@@ -227,9 +228,16 @@ export function ProjectView(props: {
   const run = runs.find((r) => r.command === shown) ?? runs.at(-1)
   const running = (command: string) => runs.some((r) => r.command === command && r.running)
 
+  const halt = (done: Promise<void>) => {
+    setStopping(true)
+    void done.catch(onError).finally(() => { setStopping(false); setChecks((n) => n + 1) })
+  }
+  // Контейнеры могли запустить и из терминала, их тоже можно остановить
+  const compose = (command: string) => /\bdocker[ -]compose\b/.test(command)
+  const loose = containers > 0 && !runs.some((r) => r.running && compose(r.command))
   const toggle = (command: string) => {
     setShown(command)
-    if (running(command)) return void window.prorab.stop(project.id, command).catch(onError)
+    if (running(command)) return halt(window.prorab.stop(project.id, command))
     setTab('run')
     props.onStart(command)
   }
@@ -271,7 +279,12 @@ export function ProjectView(props: {
           {found?.envMissing && <p className="warn">{tr('Есть .env.example, но нет .env. Скопируйте файл и заполните значения, иначе проект может не запуститься.')}</p>}
           <div className="actions-row">
             {setup && action(setup, tr('Установить зависимости'), tr('Прервать установку'), 'primary')}
-            {main && action(main, tr('Запустить'), tr('Остановить'), setup ? 'action' : 'primary')}
+            {(loose || stopping) && (
+              <button className="action" disabled={stopping} onClick={() => halt(window.prorab.stopContainers(project.id))}>
+                {stopping ? tr('Останавливаю…') : tr('Остановить контейнеры ({count})', { count: containers })}
+              </button>
+            )}
+            {main && !((loose || stopping) && compose(main.command)) && action(main, tr('Запустить'), tr('Остановить'), setup ? 'action' : 'primary')}
             {test && action(test, tr('Прогнать тесты'), tr('Прервать тесты'))}
             {pipeline && action(pipeline, tr('Прогнать пайплайн'), tr('Прервать пайплайн'))}
             {(local.length > 0 || project.stagingUrl) && (

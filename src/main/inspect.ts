@@ -82,6 +82,33 @@ const NODE_STACK: [string, string][] = [
   ['express', 'Express'],
 ]
 
+/** Папки, где лежит чужой или собранный код */
+const SKIP = /^(\..*|node_modules|vendor|dist|build|out|target|coverage|venv|__pycache__|docs|public|storage)$/i
+
+function detectStack(files: string[], pkg: Record<string, any>, composer: Record<string, any>, python: string): string[] {
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies }
+  const has = (...names: string[]) => names.some((n) => files.includes(n))
+  const found: [unknown, string][] = [
+    [has('package.json'), 'Node.js'],
+    ...NODE_STACK.map(([dep, name]): [boolean, string] => [dep in deps, name]),
+    [has('composer.json') || files.some((f) => f.endsWith('.php')), 'PHP'],
+    ['laravel/framework' in (composer.require ?? {}), 'Laravel'],
+    [has('requirements.txt', 'pyproject.toml', 'manage.py'), 'Python'],
+    ...['Django', 'Flask', 'FastAPI'].map((name): [boolean, string] => [python.includes(name.toLowerCase()), name]),
+    [has('go.mod'), 'Go'],
+    [has('Cargo.toml'), 'Rust'],
+    [has('Dockerfile', 'compose.yml', 'compose.yaml', 'docker-compose.yml', 'docker-compose.yaml'), 'Docker'],
+  ]
+  return found.filter(([yes]) => yes).map(([, name]) => name)
+}
+
+async function nestedStack(dir: string): Promise<string[]> {
+  const files: string[] = await readdir(dir).catch(() => [])
+  const text = (name: string) => (files.includes(name) ? read(join(dir, name)) : Promise.resolve(''))
+  const [pkg, composer, requirements, pyproject] = await Promise.all(['package.json', 'composer.json', 'requirements.txt', 'pyproject.toml'].map(text))
+  return detectStack(files, json(pkg!), json(composer!), `${requirements}\n${pyproject}`.toLowerCase())
+}
+
 export async function inspect(path: string): Promise<Inspection> {
   const result: Inspection = {
     exists: false, readme: null, stack: [], tags: [], description: '', branch: null, remote: null,
@@ -111,22 +138,17 @@ export async function inspect(path: string): Promise<Inspection> {
   result.remote = originUrl(config)
 
   const pkg = json(pkgText)
+  const nested = await Promise.all(dirs.filter((d) => !SKIP.test(d)).slice(0, 40).map((d) => nestedStack(join(path, d))))
   const composer = json(composerText)
   const nodeDeps = { ...pkg.dependencies, ...pkg.devDependencies }
-  const phpDeps = { ...composer.require }
   const python = `${requirements}\n${pyproject}`.toLowerCase()
   const has = (...names: string[]) => names.some((n) => files.includes(n))
-  const add = (condition: unknown, name: string) => condition && result.stack.push(name)
 
-  add(has('package.json'), 'Node.js')
-  for (const [dep, name] of NODE_STACK) add(dep in nodeDeps, name)
-  add(has('composer.json') || files.some((f) => f.endsWith('.php')), 'PHP')
-  add('laravel/framework' in phpDeps, 'Laravel')
-  add(has('requirements.txt', 'pyproject.toml', 'manage.py'), 'Python')
-  for (const name of ['Django', 'Flask', 'FastAPI']) add(python.includes(name.toLowerCase()), name)
-  add(has('go.mod'), 'Go')
-  add(has('Cargo.toml'), 'Rust')
-  add(has('Dockerfile', 'compose.yml', 'compose.yaml', 'docker-compose.yml', 'docker-compose.yaml'), 'Docker')
+  const own: string[] = detectStack(files, pkg, composer, python)
+  // Части проекта часто лежат в подпапках, Docker показываем последним
+  const all = new Set<string>([...own, ...nested.flat()])
+  if (all.delete('Docker')) all.add('Docker')
+  result.stack = [...all]
 
   const botDeps = ['telegraf', 'grammy', 'node-telegram-bot-api', 'discord.js']
   if (botDeps.some((d) => d in nodeDeps) || /aiogram|telebot|telegram-bot|discord\.py/.test(python)) {

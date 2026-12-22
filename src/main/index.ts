@@ -5,11 +5,11 @@ import { join } from 'node:path'
 import type { Api, Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
-import { dockerServices } from './docker'
+import { containers, stopContainers } from './docker'
 import { checkGit, checkRemote, cloneRepo, fetchRepos, gitSystems, setIdentity, wslDistros } from './git'
 import { inspect } from './inspect'
 import { hasAct, installAct, preparePipeline } from './pipelines'
-import { createRunner } from './runner'
+import { createRunner, isCompose } from './runner'
 import { addServer, checkServer, createKey, fingerprints, listKeys, listServers } from './ssh'
 import { loadStore, saveStore } from './store'
 import { toolPath, toolStatuses } from './tools'
@@ -97,8 +97,11 @@ const api: Api = {
       return { ok: false, text: tr('не отвечает') }
     }
   },
-  async services(projectId) {
-    return dockerServices(findProject(projectId).path)
+  async containers(projectId) {
+    return containers(findProject(projectId).path)
+  },
+  async stopContainers(projectId) {
+    await stopContainers(findProject(projectId).path)
   },
   async runs() {
     return runner.list()
@@ -122,6 +125,8 @@ const api: Api = {
   },
   async stop(projectId, command) {
     runner.stop(projectId, command)
+    // Без этого остановится только сама команда, а контейнеры продолжат работать
+    if (isCompose(command)) await stopContainers(findProject(projectId).path)
   },
   async pickProgram() {
     const result = await dialog.showOpenDialog(window!, {
