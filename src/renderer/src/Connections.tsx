@@ -2,6 +2,7 @@ import { tr } from '../../shared/i18n'
 import { useEffect, useState } from 'react'
 import type { Account, AccountKind, GitCheck, GitSystem, Ping, Repo, Server, SshKey } from '../../shared/types'
 import { Modal } from './forms'
+import { ServerView } from './ServerView'
 
 type Props = { onError(e: unknown): void; onCloned(path: string): void }
 type Form = 'account' | 'server' | 'key' | { identity: GitSystem } | { trust: string; prints: string[] }
@@ -16,6 +17,7 @@ export function Connections({ onError, onCloned }: Props) {
   const [form, setForm] = useState<Form | null>(null)
   const [opened, setOpened] = useState<Account | null>(null)
   const [copied, setCopied] = useState('')
+  const [server, setServer] = useState<Server | null>(null)
 
   const loadAccounts = () => window.prorab.accounts().then(setAccounts, onError)
   const loadSsh = () => {
@@ -42,6 +44,7 @@ export function Connections({ onError, onCloned }: Props) {
 
   const copy = (key: SshKey) => window.prorab.copy(key.publicKey).then(() => setCopied(key.name), onError)
 
+  if (server) return <ServerView server={server} onBack={() => setServer(null)} onError={onError} />
   return (
     <main className="connections">
       <section className="tile wide">
@@ -69,7 +72,7 @@ export function Connections({ onError, onCloned }: Props) {
 
       <section className="tile">
         <h2>{tr('Серверы')}</h2>
-        <p>{tr('Список из ~/.ssh/config. Проверка только входит на сервер и сразу выходит.')}</p>
+        <p>{tr('Список из ~/.ssh/config. «Проверить» только входит на сервер, «Открыть» показывает нагрузку, контейнеры, службы и логи.')}</p>
         <ul className="rows">
           {servers.map((s) => {
             const result = checks[s.alias]
@@ -85,7 +88,8 @@ export function Connections({ onError, onCloned }: Props) {
                     {tr('Познакомиться')}
                   </button>
                 )}
-                <button className="action" onClick={() => void check(s.alias)}>{tr('Проверить')}</button>
+                <button className="quiet" onClick={() => void check(s.alias)}>{tr('Проверить')}</button>
+                <button className="action" onClick={() => setServer(s)}>{tr('Открыть')}</button>
               </li>
             )
           })}

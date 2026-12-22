@@ -89,6 +89,17 @@ export type Account = { id: string; kind: AccountKind; base: string; login: stri
 export type Repo = { name: string; url: string; description: string }
 export type Server = { alias: string; host: string; user: string; port: number }
 export type NewServer = Server & { key: string }
+export type ServerItem = { kind: 'site' | 'container' | 'service' | 'log'; name: string; text: string; ok: boolean }
+/** load: доля занятых ядер; total = 0, если предел неизвестен; null там, где показатель не ваш */
+export type ServerState = {
+  os: string
+  hosting: 'alwaysdata' | 'other' | null
+  uptime: number | null
+  load: number | null
+  memory: { total: number; used: number } | null
+  disk: { total: number; used: number } | null
+  items: ServerItem[]
+}
 export type SshKey = { name: string; type: string; comment: string; publicKey: string }
 export type GitCheck = Ping & { name: string }
 /** distro пуст у самой системы, у WSL это имя дистрибутива */
@@ -136,6 +147,12 @@ export type Api = {
   setIdentity(distro: string | null, user: string, email: string): Promise<void>
   servers(): Promise<Server[]>
   addServer(server: NewServer): Promise<void>
+  inspectServer(alias: string): Promise<ServerState>
+  serverLogs(alias: string, kind: ServerItem['kind'], name: string): Promise<string>
+  restartItem(alias: string, kind: ServerItem['kind'], name: string): Promise<void>
+  hostingSites(alias: string): Promise<ServerItem[] | null>
+  connectHosting(alias: string, key: string): Promise<void>
+  disconnectHosting(alias: string): Promise<void>
   checkServer(alias: string, acceptNew: boolean): Promise<Ping & { unknown?: boolean }>
   fingerprints(alias: string): Promise<string[]>
   keys(): Promise<SshKey[]>

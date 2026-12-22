@@ -10,6 +10,7 @@ import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parse
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { moveProject, ordered, togglePin } from '../src/shared/order.ts'
 import { readEvent } from '../src/main/claude.ts'
+import { itemCommand, parseState } from '../src/main/servers.ts'
 import { collectFacts, findEdges, mergeAnswer, type Facts } from '../src/main/links.ts'
 import { planWorkflow } from '../src/main/pipelines.ts'
 import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
@@ -387,4 +388,19 @@ test('claude: события превращаются в записи разго
   assert.equal(line({ type: 'result', is_error: true, result: 'лимит' }).items[0]!.text, 'лимит')
   assert.deepEqual(line({ type: 'result', is_error: false, result: 'ок' }).items, [])
   assert.deepEqual(readEvent('не json', cwd).items, [])
+})
+
+test('серверы: разбор состояния и безопасные команды', () => {
+  const vps = parseState(['#os', 'Ubuntu 24.04', '#kernel', '6.8', '#cores', '2', '#up', '7200.5 100', '1.00 0.5 0.1 1/2 3', '#mem', 'MemTotal: 1000 kB', 'MemFree: 1 kB', 'MemAvailable: 400 kB',
+    '#disk', '/dev/vda1 2000 500 1500 25% /', '#docker', 'web|nginx:1|running|Up 2 hours', 'db|pg|exited|Exited (1)', '#services',
+    'cron.service loaded active running Cron', 'x-ui.service loaded active running x-ui Service', 'dbus.service loaded failed failed D-Bus'].join('\n'))
+  assert.deepEqual([vps.hosting, vps.load, vps.uptime, vps.memory, vps.disk], [null, 0.5, 7200.5, { total: 1024000, used: 614400 }, { total: 2048000, used: 512000 }])
+  assert.deepEqual(vps.items.map((i) => [i.name, i.ok]), [['web', true], ['db', false], ['x-ui', true], ['dbus', false]])
+  const shared = parseState('#kernel\n6.1-alwaysdata\n#up\n1 1\n9 9 9\n#home\n100 /home/me\n#logs\nsites/2026/sites-2026-12-22.log\njobs/2026/12-2026-12-22.log\nsites/2026/sites-2026-12-21.log\njobs/2026/15-2026-12-21.log')
+  assert.deepEqual([shared.hosting, shared.load, shared.disk], ['alwaysdata', null, { total: 0, used: 102400 }])
+  assert.deepEqual(shared.items.map((i) => i.name), ['sites/2026/sites-2026-12-22.log', 'jobs/2026/12-2026-12-22.log', 'jobs/2026/15-2026-12-21.log'])
+  assert.equal(itemCommand('restart', 'container', 'web-1'), 'docker restart web-1 2>&1')
+  for (const bad of ['a;reboot', '$(id)', '-rf', 'a b', '']) assert.throws(() => itemCommand('logs', 'container', bad))
+  assert.throws(() => itemCommand('logs', 'log', 'sites/2026/../../x.log'))
+  assert.throws(() => itemCommand('restart', 'log', 'sites/2026/a.log'))
 })

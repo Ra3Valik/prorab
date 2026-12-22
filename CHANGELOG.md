@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- Open a server to see its load, memory, disk, containers and services, read logs and restart them after a confirmation.
+- Alwaysdata hosting: disk usage and logs over SSH, sites and their restart with an API key.
+
 ## 0.6.0
 
 - Send prompts to Claude Code from a project's new Claude tab. Choose whether it may only read, edit files or also run commands, and get a notification when it finishes.

@@ -1,5 +1,5 @@
 import { languageOf, setLanguage, tr } from '../shared/i18n.ts'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, Notification, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, Notification, safeStorage, shell } from 'electron'
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Api, Project } from '../shared/types'
@@ -12,6 +12,7 @@ import { inspect } from './inspect'
 import { buildGraph, findProjects } from './links'
 import { hasAct, installAct, preparePipeline } from './pipelines'
 import { createRunner, isCompose } from './runner'
+import { createHosting, inspectServer, serverLogs } from './servers'
 import { addServer, checkServer, createKey, fingerprints, listKeys, listServers } from './ssh'
 import { loadStore, saveStore } from './store'
 import { toolPath, toolStatuses } from './tools'
@@ -40,6 +41,8 @@ const chats = createChats(
     note.show()
   },
 )
+
+const hosting = createHosting(() => join(app.getPath('userData'), 'hosting.json'), safeStorage)
 
 const actDir = () => join(app.getPath('userData'), 'act')
 /** Уборка за пайплайнами, которые ещё идут */
@@ -228,6 +231,24 @@ const api: Api = {
   },
   async addServer(server) {
     addServer(server)
+  },
+  async inspectServer(alias) {
+    return inspectServer(alias)
+  },
+  async serverLogs(alias, kind, name) {
+    return serverLogs(alias, kind, name)
+  },
+  async restartItem(alias, kind, name) {
+    await hosting.restart(alias, kind, name)
+  },
+  async hostingSites(alias) {
+    return hosting.sites(alias)
+  },
+  async connectHosting(alias, key) {
+    await hosting.connect(alias, key)
+  },
+  async disconnectHosting(alias) {
+    hosting.disconnect(alias)
   },
   async checkServer(alias, acceptNew) {
     return checkServer(alias, acceptNew === true)

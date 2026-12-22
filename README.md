@@ -36,6 +36,7 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **SSH.** Servers come from your `~/.ssh/config`. Check that you can log in, add a server or create a key.
 - **Git health.** See the git version and identity in Windows and every WSL distribution. Change the identity, and test that commits and pushes work in each of them without sending anything.
 - **WSL.** Projects under `\\wsl.localhost` run inside their own distribution.
+- **Server overview.** Open a server from `~/.ssh/config` to see its load, memory, disk, containers and services, read logs and restart what is stuck. Alwaysdata hosting is supported too: logs over SSH, sites through its API.
 - **Address checks.** See whether the project responds locally and on its server, and how fast. The local address is taken from the log. For Docker Compose projects Prorab lists every web page the containers expose, such as the site and the RabbitMQ dashboard.
 - **Telegram bots and Mini Apps.** Links are picked up from the README or `.env.example`, so you can open the bot or its Mini App straight from the project.
 - **README viewer.** If a README is missing or very short, Prorab offers a draft. Nothing is written until you save it.
@@ -121,7 +122,7 @@ git push --follow-tags
 - [ ] **Project ideas:** start with just a description, key features and tasks, no folder needed. When it is time to build, connect git, create the repository and deploy staging right from the idea
 - [x] **Links:** groups of related projects and a dependency diagram, from code or with Claude Code
 - [x] **Claude Code in projects:** send a prompt to a local project from Prorab and follow the work
-- [ ] **Your servers:** see and control a VPS or shared hosting from Prorab
+- [x] **Your servers:** see and control a VPS or shared hosting from Prorab
 - [ ] **AI:** ideas, project analysis, README drafts and translation of project descriptions via Claude Code CLI or the Claude API
 - [ ] **Staging:** create staging environments on your own servers
 - [ ] **Distribution:** auto-updates, macOS and Linux builds
@@ -134,6 +135,7 @@ git push --follow-tags
 - Access tokens are encrypted by the operating system and stored only on your computer. They are never written to a repository's git config. Private SSH keys are never read.
 - Local pipelines run in containers without access to Docker, your GitHub token or files listed in `.gitignore`. The download of act is verified by checksum.
 - Prompts in a project go to Claude Code with your own account. It can read the project's files and applies your Claude Code settings. What it may change depends on the mode you choose, and actions that would need a confirmation are denied.
+- Opening a server only reads its state. Nothing is restarted without your confirmation. The Alwaysdata API key is encrypted and stays on your computer.
 - When you ask Claude Code to analyze links, it gets README excerpts, package lists, variable names and server addresses. Code, `.env` files and variable values are not passed.
 - HTML inside a README is not rendered.
 - Credentials embedded in a git remote URL are never shown, and `.env` files are never read.

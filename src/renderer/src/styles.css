@@ -250,3 +250,12 @@ form .actions { position: sticky; bottom: -2px; margin: 0; padding: 10px 0 2px; 
 .controls select { width: auto; }
 .list li em.ai { background: var(--arch-light); }
 .list li em + em { right: 90px; }
+
+.connections .controls { width: 100%; }
+.meters { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px 24px; margin-top: 6px; }
+.meter { display: grid; gap: 4px; align-content: start; }
+.meter b { color: var(--arch-light); }
+.gauge { height: 6px; background: #1f2326; }
+.gauge i { display: block; height: 100%; background: var(--arch-light); }
+.gauge.high i { background: var(--bad); }
+.server-log { max-height: 60vh; overflow: auto; background: #1f2326; padding: 12px 14px; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
