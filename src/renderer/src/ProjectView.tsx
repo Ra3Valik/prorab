@@ -1,9 +1,9 @@
 import { normalizeUrl } from '../../shared/url'
 import { isBotProject, tr, type Key } from '../../shared/i18n'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Command, Folder, Inspection, Ping, Containers, Project, Run, Service, ToolStatus } from '../../shared/types'
+import type { Command, Folder, Group, Inspection, Ping, Containers, Project, Run, Service, ToolStatus } from '../../shared/types'
 
 const CRANE = String.raw`
      _|\____________
@@ -137,6 +137,10 @@ export function ProjectView(props: {
   onError(e: unknown): void
   runs: Run[]
   onStart(command: string): void
+  groups: Group[]
+  projects: Project[]
+  onOpen(project: Project): void
+  onGroup(id: string): void
 }) {
   const { project, folder, onError, runs } = props
   const [found, setFound] = useState<Inspection | null>(null)
@@ -274,6 +278,20 @@ export function ProjectView(props: {
               )}</dd></>}
             {found?.branch && !found.remote && <><dt>{tr('Ветка')}</dt><dd>{found.branch}</dd></>}
             {!!found?.stack.length && <><dt>{tr('Стек')}</dt><dd>{found.stack.join(', ')}</dd></>}
+            {props.groups.map((g) => {
+              const near = new Set(g.graph?.edges.flatMap((e) => (e.from === project.id ? [e.to] : e.to === project.id ? [e.from] : [])))
+              return (
+                <Fragment key={g.id}>
+                  <dt>{tr('Связи')}</dt>
+                  <dd>
+                    <button className="link" onClick={() => props.onGroup(g.id)}>{g.name}</button>
+                    {props.projects.filter((p) => near.has(p.id)).map((p, i) => (
+                      <Fragment key={p.id}>{i ? ', ' : ': '}<button className="link" onClick={() => props.onOpen(p)}>{p.name}</button></Fragment>
+                    ))}
+                  </dd>
+                </Fragment>
+              )
+            })}
             {project.tags.length > 0 && <><dt>{tr('Теги')}</dt><dd>{project.tags.join(', ')}</dd></>}
           </dl>
           {found?.envMissing && <p className="warn">{tr('Есть .env.example, но нет .env. Скопируйте файл и заполните значения, иначе проект может не запуститься.')}</p>}

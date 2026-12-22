@@ -8,6 +8,7 @@ import { addAccount, credentials, listAccounts, removeAccount } from './accounts
 import { containers, stopContainers } from './docker'
 import { checkGit, checkRemote, cloneRepo, fetchRepos, gitSystems, setIdentity, wslDistros } from './git'
 import { inspect } from './inspect'
+import { buildGraph, findProjects } from './links'
 import { hasAct, installAct, preparePipeline } from './pipelines'
 import { createRunner, isCompose } from './runner'
 import { addServer, checkServer, createKey, fingerprints, listKeys, listServers } from './ssh'
@@ -135,6 +136,13 @@ const api: Api = {
       filters: process.platform === 'win32' ? [{ name: tr('Программы'), extensions: ['exe'] }] : [],
     })
     return result.filePaths[0] ?? null
+  },
+  async buildGraph(projectIds, ai) {
+    return buildGraph(projectIds.map(findProject), ai === true, join(app.getPath('userData'), 'claude'))
+  },
+  async findProjects() {
+    const result = await dialog.showOpenDialog(window!, { title: tr('Папка, где лежат проекты'), properties: ['openDirectory'] })
+    return result.filePaths[0] ? findProjects(result.filePaths[0]) : []
   },
   async tools() {
     return toolStatuses(loadStore(storeFile()).store.tools)

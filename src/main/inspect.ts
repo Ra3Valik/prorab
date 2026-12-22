@@ -9,7 +9,7 @@ import { parseWslPath } from './runner.ts'
 const README = /^readme(\.(md|markdown|txt|rst))?$/i
 const MAX_BYTES = 1_000_000
 
-async function read(path: string): Promise<string> {
+export async function read(path: string): Promise<string> {
   try {
     if ((await stat(path)).size > MAX_BYTES) return ''
     return (await readFile(path, 'utf8')).replace(/^\uFEFF/, '')
@@ -18,7 +18,7 @@ async function read(path: string): Promise<string> {
   }
 }
 
-const json = (text: string): Record<string, any> => {
+export const json = (text: string): Record<string, any> => {
   try {
     return JSON.parse(text) ?? {}
   } catch {
@@ -83,7 +83,7 @@ const NODE_STACK: [string, string][] = [
 ]
 
 /** Папки, где лежит чужой или собранный код */
-const SKIP = /^(\..*|node_modules|vendor|dist|build|out|target|coverage|venv|__pycache__|docs|public|storage)$/i
+export const SKIP = /^(\..*|node_modules|vendor|dist|build|out|target|coverage|venv|__pycache__|docs|public|storage)$/i
 
 function detectStack(files: string[], pkg: Record<string, any>, composer: Record<string, any>, python: string): string[] {
   const deps = { ...pkg.dependencies, ...pkg.devDependencies }

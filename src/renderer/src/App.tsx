@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Folder, Project, Run, Store } from '../../shared/types'
 import { Connections } from './Connections'
 import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
+import { Links, newProject } from './Links'
 import { ProjectView } from './ProjectView'
 
 type Dialog = { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
@@ -45,7 +46,8 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
-  const [connections, setConnections] = useState(false)
+  const [page, setPage] = useState<'projects' | 'connections' | 'links'>('projects')
+  const [linkGroup, setLinkGroup] = useState<string | null>(null)
   const [runs, setRuns] = useState<Run[]>([])
   const search = useRef<HTMLInputElement>(null)
 
@@ -81,10 +83,15 @@ export function App() {
     save(moveProject(store!, view, id, target, index(id) < index(target))).catch(fail)
   }
 
+  const latest = useRef<Store | null>(null)
+  latest.current = store
   async function save(next: Store) {
     await window.prorab.save(next)
+    latest.current = next
     setStore(next)
   }
+  /** Для долгих дел: пока шёл анализ, список проектов могли изменить */
+  const update = (change: (old: Store) => Store) => save(change(latest.current!))
 
   async function start(project: Project, command: string) {
     if (!project.trusted) return setDialog({ kind: 'trust', project, command })
@@ -105,34 +112,20 @@ export function App() {
         reveal(known)
         return setError(tr('Эта папка уже добавлена: {name}', { name: known.name }))
       }
-      const found = await window.prorab.inspect(path)
-      const project: Project = {
-        id: crypto.randomUUID(),
-        name: path.split(/[\\/]/).filter(Boolean).pop() ?? path,
-        description: found.description || found.summary,
-        path,
-        folderId,
-        tags: found.tags,
-        localUrl: '',
-        stagingUrl: '',
-        telegram: found.telegram,
-        commands: [],
-        trusted: false,
-        needs: found.needs,
-      }
-      setDialog({ kind: 'project', project, isNew: true, summary: found.summary })
+      const { project, summary } = await newProject(path, folderId)
+      setDialog({ kind: 'project', project, isNew: true, summary })
     } catch (e) {
       fail(e)
     }
   }
 
   function openFolder(id: string | null) {
-    setConnections(false)
+    setPage('projects')
     setFolderId(id)
   }
 
   function reveal(project: Project) {
-    setConnections(false)
+    setPage('projects')
     setFolderId(null)
     setTag(null)
     setQuery('')
@@ -148,7 +141,7 @@ export function App() {
         e.preventDefault()
         return openFolder(index ? folders[index - 1]!.id : null)
       }
-      if (connections) return
+      if (page !== 'projects') return
       const typing = (e.target as HTMLElement).matches('input, textarea, select')
       if (e.altKey && !typing && selected && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         e.preventDefault()
@@ -198,13 +191,13 @@ export function App() {
     <div className="desktop">
       <header className="bar">
         <nav aria-label={tr('Папки')}>
-          <button aria-current={!folder && !connections} onClick={() => openFolder(null)} title="Alt+1">
+          <button aria-current={!folder && page === 'projects'} onClick={() => openFolder(null)} title="Alt+1">
             {tr('Все')} <small>{projects.length}</small>
           </button>
           {folders.map((f, i) => (
             <button
               key={f.id}
-              aria-current={f === folder && !connections}
+              aria-current={f === folder && page === 'projects'}
               onClick={() => openFolder(f.id)}
               title={i < 8 ? `Alt+${i + 2}` : undefined}
               style={{ '--c': f.color } as React.CSSProperties}
@@ -213,7 +206,7 @@ export function App() {
             </button>
           ))}
         </nav>
-        {folder && !connections && (
+        {folder && page === 'projects' && (
           <button className="quiet" onClick={() => setDialog({ kind: 'folder', folder, isNew: false })}>
             {tr('Изменить папку')}
           </button>
@@ -224,7 +217,8 @@ export function App() {
         >
           {tr('Новая папка')}
         </button>
-        <button className="quiet" aria-pressed={connections} onClick={() => setConnections(!connections)}>{tr('Подключения')}</button>
+        <button className="quiet" aria-pressed={page === 'links'} onClick={() => { setLinkGroup(null); setPage(page === 'links' ? 'projects' : 'links') }}>{tr('Связи')}</button>
+        <button className="quiet" aria-pressed={page === 'connections'} onClick={() => setPage(page === 'connections' ? 'projects' : 'connections')}>{tr('Подключения')}</button>
         <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
         <button className="quiet" aria-label={tr('Настройки')} title={tr('Настройки')} onClick={() => setDialog({ kind: 'settings' })}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -242,7 +236,20 @@ export function App() {
         </p>
       )}
 
-      {connections ? (
+      {page === 'links' ? (
+        <Links
+          key={linkGroup}
+          groups={store.groups}
+          projects={projects}
+          folders={folders}
+          initial={linkGroup}
+          onError={fail}
+          onOpen={reveal}
+          onSave={(change, added = []) =>
+            update((old) => ({ ...old, groups: change(old.groups), projects: [...added, ...old.projects] }))
+          }
+        />
+      ) : page === 'connections' ? (
         <Connections onError={fail} onCloned={(path) => void addProject(path)} />
       ) : projects.length === 0 ? (
         <main className="tile welcome">
@@ -251,7 +258,7 @@ export function App() {
           <p>{tr('Проекты из WSL лежат в \\\\wsl.localhost, их можно добавить так же.')}</p>
           <div className="actions-row">
             <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
-            <button className="action" onClick={() => setConnections(true)}>{tr('Взять из GitHub или GitLab')}</button>
+            <button className="action" onClick={() => setPage('connections')}>{tr('Взять из GitHub или GitLab')}</button>
           </div>
         </main>
       ) : (
@@ -324,6 +331,10 @@ export function App() {
               onError={fail}
               runs={runs.filter((r) => r.projectId === selected.id)}
               onStart={(command) => void start(selected, command)}
+              groups={store.groups.filter((g) => g.projectIds.includes(selected.id))}
+              projects={projects}
+              onOpen={reveal}
+              onGroup={(id) => { setLinkGroup(id); setPage('links') }}
             />
           ) : (
             <div />
@@ -357,7 +368,7 @@ export function App() {
           }}
           onRemove={async () => {
             for (const r of runs) if (r.projectId === dialog.project.id && r.running) await window.prorab.stop(r.projectId, r.command)
-            await save({ ...store, projects: projects.filter((p) => p.id !== dialog.project.id) })
+            await save({ ...store, projects: projects.filter((p) => p.id !== dialog.project.id), groups: store.groups.map((g) => ({ ...g, projectIds: g.projectIds.filter((id) => id !== dialog.project.id) })) })
             setDialog(null)
           }}
         />

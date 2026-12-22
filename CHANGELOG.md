@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Group related projects and see a diagram of what depends on what. Links are found in example configs, Compose files and packages, and Claude Code can add the rest.
+- Add several projects at once from one folder.
+
 ## 0.4.1
 
 - Drag projects to reorder them, and pin them separately in the full list and in each folder.

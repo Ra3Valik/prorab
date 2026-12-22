@@ -13,6 +13,7 @@ export const emptyStore = (): Store => ({
   projects: [],
   tools: [],
   pins: {},
+  groups: [],
 })
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
@@ -26,6 +27,19 @@ export function assertStore(v: unknown): asserts v is Store {
     (v.language === 'ru' || v.language === 'en') &&
     Array.isArray(v.folders) &&
     v.folders.every((f) => hasStrings(f, ['id', 'name', 'color'])) &&
+    Array.isArray(v.groups) &&
+    v.groups.every(
+      (g) =>
+        hasStrings(g, ['id', 'name']) &&
+        Array.isArray(g.projectIds) &&
+        g.projectIds.every((id) => typeof id === 'string') &&
+        (g.graph === null ||
+          (isObject(g.graph) &&
+            Array.isArray(g.graph.nodes) &&
+            g.graph.nodes.every((n) => hasStrings(n, ['id', 'name', 'note'])) &&
+            Array.isArray(g.graph.edges) &&
+            g.graph.edges.every((e) => hasStrings(e, ['from', 'to', 'label', 'source'])))),
+    ) &&
     isObject(v.pins) &&
     Object.values(v.pins).every((ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string')) &&
     Array.isArray(v.tools) &&
@@ -58,6 +72,7 @@ export function loadStore(file: string): { store: Store; backup?: string } {
     // До появления ручного порядка список шёл по алфавиту
     if (!store.pins) store.projects.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'ru'))
     store.pins ??= {}
+    store.groups ??= []
     assertStore(store)
     return { store }
   } catch {

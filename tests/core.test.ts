@@ -9,6 +9,7 @@ import { createServer } from 'node:http'
 import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros } from '../src/main/git.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { moveProject, ordered, togglePin } from '../src/shared/order.ts'
+import { collectFacts, findEdges, mergeAnswer, type Facts } from '../src/main/links.ts'
 import { planWorkflow } from '../src/main/pipelines.ts'
 import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
 import { detectCommands } from '../src/main/commands.ts'
@@ -330,4 +331,42 @@ test('стек находится и в подпапках', async () => {
   writeFileSync(join(dir, 'shop/composer.json'), '{"require":{"laravel/framework":"*"}}')
   writeFileSync(join(dir, 'vendor/go.mod'), '')
   assert.deepEqual((await inspect(dir)).stack, ['PHP', 'Laravel', 'Docker'])
+})
+
+test('связи: имена в адресах, общие пакеты, ответ модели', () => {
+  const fact = (id: string, aliases: string[], variables: [string, string?][] = [], more: Partial<Facts> = {}): Facts => ({
+    id, name: id, description: '', stack: [], aliases, packages: [], dependencies: [], docs: '', ...more,
+    variables: variables.map(([name, host = '']) => ({ name, host })),
+  })
+  const facts = [
+    fact('web', ['acme-web', 'shop-front'], [['VITE_BILLING_API_URL'], ['PORTAL_HOST', 'account-portal'], ['VITE_API_URL'], ['BILLING_SECRET']]),
+    fact('back', ['acme-services', 'acme-billing-api', 'bot']),
+    fact('acc', ['acme-account-portal'], [['TELEGRAM_BOT_URL']], { packages: ['@acme/kit'] }),
+    fact('lib', ['acme-tools'], [], { dependencies: ['@acme/kit'] }),
+  ]
+  const edges = findEdges(facts)
+  assert.deepEqual(edges.map((e) => [e.from, e.to, e.label]), [
+    ['web', 'back', 'VITE_BILLING_API_URL'], ['web', 'acc', 'PORTAL_HOST'], ['lib', 'acc', '@acme/kit'],
+  ])
+  const answer = { summary: 's', nodes: [{ id: 'web', name: '', note: 'n' }, { id: 'ext:rpc', name: 'RPC', note: '' }, { id: 'evil', name: 'x', note: '' }],
+    edges: [{ from: 'acc', to: 'ext:rpc', label: 'l' }, { from: 'web', to: 'back', label: 'счета' }, { from: 'web', to: 'evil', label: '' }, { from: 'web', to: 'web', label: '' }] }
+  const graph = mergeAnswer('```json\n' + JSON.stringify(answer) + '\n```', facts, edges)
+  assert.deepEqual(graph.nodes.map((n) => n.id), ['web', 'ext:rpc'])
+  assert.equal(graph.edges.length, 4)
+  assert.equal(graph.edges[0]!.label, 'счета (VITE_BILLING_API_URL)')
+  assert.equal(graph.edges[3]!.source, 'ai')
+  assert.throws(() => mergeAnswer('нет', facts, edges))
+})
+
+test('сведения о проекте: без значений переменных и паролей', async () => {
+  const dir = temp()
+  mkdirSync(join(dir, 'billing-api'))
+  writeFileSync(join(dir, 'billing-api/Dockerfile'), '')
+  writeFileSync(join(dir, '.env'), 'REAL=1')
+  writeFileSync(join(dir, '.env.example'), 'API_KEY=topsecret\nDB_URL=postgres://root:hunter2@db.local:5432/x\n')
+  writeFileSync(join(dir, 'compose.yml'), 'services:\n  api: { build: ., environment: { CORE_URL: "http://core:80" } }\n  db: { image: postgres }\n')
+  const facts = await collectFacts({ id: '1', name: 'x', description: '', path: dir })
+  assert.deepEqual(facts.variables, [{ name: 'API_KEY', host: '' }, { name: 'DB_URL', host: 'db.local' }, { name: 'CORE_URL', host: 'core' }])
+  assert.ok(facts.aliases.includes('billing-api') && facts.aliases.includes('api') && !facts.aliases.includes('db'))
+  assert.doesNotMatch(JSON.stringify(facts), /topsecret|hunter2|REAL/)
 })

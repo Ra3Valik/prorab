@@ -257,6 +257,45 @@ const en = {
   'Ключ появится в ~/.ssh без пароля, открытая часть сразу окажется в буфере обмена.':
     'The key is created in ~/.ssh without a passphrase, and its public part is copied to the clipboard.',
 
+  // Связи
+  'Связи': 'Links',
+  'Схема связей': 'Link diagram',
+  'Группы': 'Groups',
+  'Соберите связанные проекты в группу, например все части одной экосистемы. Prorab найдёт, кто от кого зависит, и нарисует схему.':
+    'Put related projects into a group, for example all parts of one ecosystem. Prorab finds what depends on what and draws a diagram.',
+  'Создать группу': 'Create group',
+  'Новая группа': 'New group',
+  'Изменить группу': 'Edit group',
+  'Удалить группу': 'Delete group',
+  'Найти по коду': 'Find in code',
+  'Разобрать с Claude': 'Analyze with Claude',
+  'Разбираю проекты. С Claude это может занять пару минут, окно можно не закрывать и работать дальше.':
+    'Analyzing projects. With Claude this can take a couple of minutes, keep the window open and carry on working.',
+  'Связей по коду не видно. Попробуйте разобрать с Claude: он читает README и сопоставляет описания.':
+    'No links found in code. Try analyzing with Claude: it reads the READMEs and compares descriptions.',
+  'найдено по коду': 'found in code',
+  'предположил Claude': 'suggested by Claude',
+  'Стрелка идёт к тому, от кого проект зависит.': 'Arrows point to what a project depends on.',
+  'Без связей с другими проектами: {names}': 'No links to other projects: {names}',
+  'Показать внешние системы ({count})': 'Show external systems ({count})',
+  'Скрыть внешние системы': 'Hide external systems',
+  'Все связи': 'All links',
+  'Открыть проект': 'Open project',
+  'Отправить': 'Send',
+  'Prorab передаст в ваш Claude Code названия и стек проектов, начало README и ARCHITECTURE.md, имена переменных из .env.example и compose, адреса серверов из них и списки пакетов.':
+    'Prorab passes to your Claude Code the project names and stack, the beginning of README and ARCHITECTURE.md, variable names from .env.example and compose, server addresses from them, and package lists.',
+  'Код, файлы .env и значения переменных не передаются. Запрос расходует лимит вашей подписки Claude.':
+    'Code, .env files and variable values are not passed. The request counts towards your Claude plan limits.',
+  'Выберите хотя бы два проекта': 'Choose at least two projects',
+  'Новые проекты с диска': 'New projects from disk',
+  'Положить новые в папку': 'Put the new ones in folder',
+  'Добавить проекты с диска…': 'Add projects from disk…',
+  'Папка, где лежат проекты': 'Folder that contains the projects',
+  'Claude Code не найден. Установите его и войдите в аккаунт: claude.com/claude-code':
+    'Claude Code was not found. Install it and log in: claude.com/claude-code',
+  'Claude не ответил': 'Claude did not respond',
+  'Claude ответил не в том виде. Попробуйте ещё раз': 'Claude answered in an unexpected format. Try again',
+
   // Данные по умолчанию
   'Рабочие': 'Work',
   'Личные': 'Personal',

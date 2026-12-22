@@ -26,10 +26,17 @@ export type Tool = { id: string; name: string; path: string }
 
 export type ToolStatus = { id: string; name: string; running: boolean; installed: boolean }
 
+/** from зависит от to. source: нашли по коду или предложил Claude */
+export type GraphEdge = { from: string; to: string; label: string; source: 'code' | 'ai' }
+/** nodes это пояснения к проектам и внешние системы с id вида ext:discord */
+export type Graph = { nodes: { id: string; name: string; note: string }[]; edges: GraphEdge[]; summary: string; ai: boolean; at: number }
+/** Связанные проекты, например одна экосистема */
+export type Group = { id: string; name: string; projectIds: string[]; graph: Graph | null }
+
 /** Закреплённые проекты по спискам: ключ это id папки или 'all'. Порядок задаёт сам массив projects */
 export type Pins = Record<string, string[]>
 
-export type Store = { version: 1; language: Language; folders: Folder[]; projects: Project[]; tools: Tool[]; pins: Pins }
+export type Store = { version: 1; language: Language; folders: Folder[]; projects: Project[]; tools: Tool[]; pins: Pins; groups: Group[] }
 
 export type Command = {
   kind: 'setup' | 'start' | 'test' | 'pipeline' | 'other'
@@ -100,6 +107,10 @@ export type Api = {
   installAct(projectId: string): Promise<void>
   stop(projectId: string, command: string): Promise<void>
   pickProgram(): Promise<string | null>
+  /** Строит схему связей. С ai отправляет сведения о проектах в Claude Code */
+  buildGraph(projectIds: string[], ai: boolean): Promise<Graph>
+  /** Спрашивает папку и возвращает её подпапки, похожие на проекты */
+  findProjects(): Promise<string[]>
   tools(): Promise<ToolStatus[]>
   startTool(id: string): Promise<void>
   accounts(): Promise<Account[]>
