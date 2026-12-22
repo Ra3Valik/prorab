@@ -3,7 +3,8 @@ import { isBotProject, tr, type Key } from '../../shared/i18n'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Command, Folder, Group, Inspection, Ping, Containers, Project, Run, Service, ToolStatus } from '../../shared/types'
+import { ChatTab } from './ChatTab'
+import type { Chat, ChatMode, Command, Folder, Group, Inspection, Ping, Containers, Project, Run, Service, ToolStatus } from '../../shared/types'
 
 const CRANE = String.raw`
      _|\____________
@@ -141,11 +142,14 @@ export function ProjectView(props: {
   projects: Project[]
   onOpen(project: Project): void
   onGroup(id: string): void
+  chat: Chat | undefined
+  onSend(prompt: string, mode: ChatMode): void
+  onReset(): void
 }) {
   const { project, folder, onError, runs } = props
   const [found, setFound] = useState<Inspection | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
-  const [tab, setTab] = useState<'readme' | 'run'>(runs.some((r) => r.running) ? 'run' : 'readme')
+  const [tab, setTab] = useState<'readme' | 'run' | 'chat'>(props.chat?.running ? 'chat' : runs.some((r) => r.running) ? 'run' : 'readme')
   const [checks, setChecks] = useState(0)
   const [access, setAccess] = useState<Ping | 'checking' | null>(null)
   const [shown, setShown] = useState<string | null>(null)
@@ -165,12 +169,31 @@ export function ProjectView(props: {
   const active = runs.filter((r) => r.running).length
   useEffect(() => {
     window.prorab.inspect(project.path).then(setFound, onError)
-  }, [active])
+  }, [active, props.chat?.running])
 
   const link = (url: string, text?: string) => (
     <a href={url} onClick={(e) => { e.preventDefault(); window.prorab.openUrl(url).catch(onError) }}>
       {text ?? url.replace(/^https?:\/\//, '').replace(/\/$/, '')}
     </a>
+  )
+
+  const markdown = (text: string) => (
+    <Markdown
+      remarkPlugins={[remarkGfm]}
+      skipHtml
+      components={{
+        a: ({ href, children }) =>
+          href && /^https?:/.test(href) ? (
+            <a href={href} onClick={(e) => { e.preventDefault(); window.prorab.openUrl(href).catch(onError) }}>{children}</a>
+          ) : (
+            <>{children}</>
+          ),
+        img: ({ src, alt }) =>
+          typeof src === 'string' && src.startsWith('https:') ? <img src={src} alt={alt} /> : <i>{alt}</i>,
+      }}
+    >
+      {text}
+    </Markdown>
   )
 
   async function saveReadme() {
@@ -321,8 +344,11 @@ export function ProjectView(props: {
         <h2 className="tabs">
           <button aria-pressed={tab === 'readme'} onClick={() => setTab('readme')}>{readme?.file ?? 'README'}</button>
           <button aria-pressed={tab === 'run'} onClick={() => setTab('run')}>{tr('Команды')}{active > 0 && ` (${active})`}</button>
+          <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Claude{props.chat?.running && ' …'}</button>
         </h2>
-        {tab === 'run' ? (
+        {tab === 'chat' ? (
+          <ChatTab project={project} chat={props.chat} markdown={markdown} onSend={props.onSend} onReset={props.onReset} onError={onError} />
+        ) : tab === 'run' ? (
           <div className="runner">
             <div className="commands">
               {GROUPS.map(([kind, title]) => {
@@ -381,22 +407,7 @@ export function ProjectView(props: {
             )}
             {readme && (
               <article>
-                <Markdown
-                  remarkPlugins={[remarkGfm]}
-                  skipHtml
-                  components={{
-                    a: ({ href, children }) =>
-                      href && /^https?:/.test(href) ? (
-                        <a href={href} onClick={(e) => { e.preventDefault(); window.prorab.openUrl(href).catch(onError) }}>{children}</a>
-                      ) : (
-                        <>{children}</>
-                      ),
-                    img: ({ src, alt }) =>
-                      typeof src === 'string' && src.startsWith('https:') ? <img src={src} alt={alt} /> : <i>{alt}</i>,
-                  }}
-                >
-                  {readme.text}
-                </Markdown>
+                {markdown(readme.text)}
               </article>
             )}
           </div>

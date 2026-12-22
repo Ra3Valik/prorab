@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- Send prompts to Claude Code from a project's new Claude tab. Choose whether it may only read, edit files or also run commands, and get a notification when it finishes.
+- Continue the same conversation in a terminal.
+
 ## 0.5.0
 
 - Group related projects and see a diagram of what depends on what. Links are found in example configs, Compose files and packages, and Claude Code can add the rest.

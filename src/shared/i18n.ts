@@ -257,6 +257,29 @@ const en = {
   'Ключ появится в ~/.ssh без пароля, открытая часть сразу окажется в буфере обмена.':
     'The key is created in ~/.ssh without a passphrase, and its public part is copied to the clipboard.',
 
+  // Claude в проекте
+  'читает {file}': 'reads {file}',
+  'меняет {file}': 'edits {file}',
+  'выполняет: {command}': 'runs: {command}',
+  'ищет {pattern}': 'searches {pattern}',
+  'не разрешено в этом режиме: {tool}': 'not allowed in this mode: {tool}',
+  'Пока работает только в Windows': 'Works only on Windows for now',
+  'Не найден Windows Terminal. Установите его из Microsoft Store': 'Windows Terminal was not found. Install it from the Microsoft Store',
+  'Claude закончил: {name}': 'Claude finished: {name}',
+  'Разговор с Claude': 'Conversation with Claude',
+  'Напишите, что сделать в этом проекте. Claude Code работает прямо в его папке, с вашей подпиской и настройками.':
+    'Write what to do in this project. Claude Code works right in its folder, with your plan and settings.',
+  'Claude работает…': 'Claude is working…',
+  'Запрос для Claude': 'Prompt for Claude',
+  'Например: найди, почему падает тест авторизации': 'For example: find out why the login test fails',
+  'Что можно Claude': 'What Claude may do',
+  'Только читать': 'Read only',
+  'Менять файлы': 'Edit files',
+  'Менять файлы и запускать команды': 'Edit files and run commands',
+  'Новый разговор': 'New conversation',
+  'Обычный Claude Code в отдельном окне. Начатый здесь разговор продолжится там': 'Regular Claude Code in a separate window. A conversation started here continues there',
+  'Открыть в терминале': 'Open in terminal',
+
   // Связи
   'Связи': 'Links',
   'Схема связей': 'Link diagram',

@@ -35,7 +35,7 @@ function launch(cwd: string, command: string): ChildProcess {
   })
 }
 
-function killTree(child: ChildProcess) {
+export function killTree(child: ChildProcess) {
   if (!child.pid) return
   if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
   else process.kill(-child.pid, 'SIGTERM')

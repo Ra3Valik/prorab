@@ -1,10 +1,11 @@
 import { languageOf, setLanguage, tr } from '../shared/i18n.ts'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, Notification, shell } from 'electron'
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Api, Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
+import { createChats, openTerminal } from './claude'
 import { containers, stopContainers } from './docker'
 import { checkGit, checkRemote, cloneRepo, fetchRepos, gitSystems, setIdentity, wslDistros } from './git'
 import { inspect } from './inspect'
@@ -25,6 +26,20 @@ const accountsFile = () => join(app.getPath('userData'), 'accounts.json')
 const runner = createRunner((run) => {
   if (window && !window.isDestroyed()) window.webContents.send('run', run)
 })
+
+const chats = createChats(
+  (chat) => {
+    if (window && !window.isDestroyed()) window.webContents.send('chat', chat)
+  },
+  (chat) => {
+    if (!window || window.isDestroyed() || window.isFocused()) return
+    const name = loadStore(storeFile()).store.projects.find((p) => p.id === chat.projectId)?.name ?? 'Prorab'
+    const last = chat.items.findLast((i) => i.kind === 'text' || i.kind === 'error')?.text ?? ''
+    const note = new Notification({ title: tr('Claude закончил: {name}', { name }), body: last.slice(0, 200) })
+    note.on('click', () => window?.focus())
+    note.show()
+  },
+)
 
 const actDir = () => join(app.getPath('userData'), 'act')
 /** Уборка за пайплайнами, которые ещё идут */
@@ -144,6 +159,26 @@ const api: Api = {
     const result = await dialog.showOpenDialog(window!, { title: tr('Папка, где лежат проекты'), properties: ['openDirectory'] })
     return result.filePaths[0] ? findProjects(result.filePaths[0]) : []
   },
+  async chats() {
+    return chats.list()
+  },
+  async sendChat(projectId, prompt, mode) {
+    const project = findProject(projectId)
+    // Claude Code выполняет настройки и хуки из папки проекта, поэтому нужно то же доверие, что и для команд
+    if (!project.trusted) throw new Error(tr('Сначала разрешите запуск команд для этого проекта'))
+    if (!['read', 'edit', 'full'].includes(mode) || !String(prompt).trim()) throw new Error(tr('Неверный формат данных'))
+    if (!(await inspect(project.path)).exists) throw new Error(tr('папка не найдена'))
+    void chats.send(project.id, project.path, String(prompt), mode)
+  },
+  async stopChat(projectId) {
+    chats.stop(projectId)
+  },
+  async resetChat(projectId) {
+    chats.reset(projectId)
+  },
+  async openTerminal(projectId) {
+    await openTerminal(findProject(projectId).path, chats.list().find((c) => c.projectId === projectId)?.session ?? null)
+  },
   async tools() {
     return toolStatuses(loadStore(storeFile()).store.tools)
   },
@@ -244,6 +279,7 @@ app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
 
 app.on('before-quit', (event) => {
   runner.stopAll()
+  chats.stopAll()
   if (!cleanups.size) return
   event.preventDefault()
   const all = [...cleanups]
@@ -256,5 +292,7 @@ app.whenReady().then(() => {
   for (const [name, handler] of Object.entries(api)) {
     ipcMain.handle(name, (_event, ...args) => (handler as (...a: unknown[]) => unknown)(...args))
   }
+  // Без этого Windows не показывает уведомления
+  app.setAppUserModelId('io.github.ra3valik.prorab')
   createWindow()
 })

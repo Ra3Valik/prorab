@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Bridge, Run } from '../shared/types'
+import type { Bridge, Chat, Run } from '../shared/types'
 
 const api: Bridge = {
   load: () => ipcRenderer.invoke('load'),
@@ -20,6 +20,11 @@ const api: Bridge = {
   pickProgram: () => ipcRenderer.invoke('pickProgram'),
   buildGraph: (projectIds, ai) => ipcRenderer.invoke('buildGraph', projectIds, ai),
   findProjects: () => ipcRenderer.invoke('findProjects'),
+  chats: () => ipcRenderer.invoke('chats'),
+  sendChat: (projectId, prompt, mode) => ipcRenderer.invoke('sendChat', projectId, prompt, mode),
+  stopChat: (projectId) => ipcRenderer.invoke('stopChat', projectId),
+  resetChat: (projectId) => ipcRenderer.invoke('resetChat', projectId),
+  openTerminal: (projectId) => ipcRenderer.invoke('openTerminal', projectId),
   tools: () => ipcRenderer.invoke('tools'),
   startTool: (id) => ipcRenderer.invoke('startTool', id),
   accounts: () => ipcRenderer.invoke('accounts'),
@@ -39,6 +44,11 @@ const api: Bridge = {
   createKey: (name) => ipcRenderer.invoke('createKey', name),
   copy: (text) => ipcRenderer.invoke('copy', text),
   windowAction: (action) => ipcRenderer.invoke('windowAction', action),
+  onChat(callback) {
+    const listener = (_event: unknown, chat: Chat) => callback(chat)
+    ipcRenderer.on('chat', listener)
+    return () => ipcRenderer.off('chat', listener)
+  },
   onRun(callback) {
     const listener = (_event: unknown, run: Run) => callback(run)
     ipcRenderer.on('run', listener)

@@ -9,6 +9,7 @@ import { createServer } from 'node:http'
 import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros } from '../src/main/git.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { moveProject, ordered, togglePin } from '../src/shared/order.ts'
+import { readEvent } from '../src/main/claude.ts'
 import { collectFacts, findEdges, mergeAnswer, type Facts } from '../src/main/links.ts'
 import { planWorkflow } from '../src/main/pipelines.ts'
 import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
@@ -369,4 +370,21 @@ test('сведения о проекте: без значений перемен
   assert.deepEqual(facts.variables, [{ name: 'API_KEY', host: '' }, { name: 'DB_URL', host: 'db.local' }, { name: 'CORE_URL', host: 'core' }])
   assert.ok(facts.aliases.includes('billing-api') && facts.aliases.includes('api') && !facts.aliases.includes('db'))
   assert.doesNotMatch(JSON.stringify(facts), /topsecret|hunter2|REAL/)
+})
+
+test('claude: события превращаются в записи разговора', () => {
+  const cwd = 'C:\\p\\demo'
+  const line = (o: object) => readEvent(JSON.stringify(o), cwd)
+  assert.equal(line({ type: 'system', subtype: 'init', session_id: 's1' }).session, 's1')
+  const content = [
+    { type: 'text', text: 'Готово' }, { type: 'text', text: ' ' },
+    { type: 'tool_use', name: 'Edit', input: { file_path: 'c:\\p\\demo\\src\\a.ts' } },
+    { type: 'tool_use', name: 'Bash', input: { command: 'npm test' } },
+  ]
+  assert.deepEqual(line({ type: 'assistant', message: { content } }).items.map((i) => i.text), ['Готово', 'меняет src/a.ts', 'выполняет: npm test'])
+  assert.deepEqual(line({ type: 'assistant', parent_tool_use_id: 'x', message: { content } }).items, [])
+  assert.equal(line({ type: 'system', subtype: 'permission_denied', tool_name: 'Bash' }).items[0]!.kind, 'denied')
+  assert.equal(line({ type: 'result', is_error: true, result: 'лимит' }).items[0]!.text, 'лимит')
+  assert.deepEqual(line({ type: 'result', is_error: false, result: 'ок' }).items, [])
+  assert.deepEqual(readEvent('не json', cwd).items, [])
 })

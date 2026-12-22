@@ -29,6 +29,7 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Live output.** Every command has its own log, exit status and a link to the local server once it is listening.
 - **Tests** in one click.
 - **Local pipelines.** Run GitHub Actions in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker.
+- **Claude Code in a project.** Write a prompt, choose whether Claude may only read, edit files or also run commands, and follow the work. The same conversation can be continued in a terminal. Requires [Claude Code](https://claude.com/claude-code).
 - **Links between projects.** Group the parts of one system and get a diagram of what depends on what. Prorab finds links in `.env.example`, Compose files and packages, and Claude Code can add the rest.
 - **Dependencies.** See whether Docker, OSPanel or any other program a project needs is running, and start it from the project card.
 - **Git accounts.** Connect several GitHub and GitLab accounts, including self-hosted GitLab, and clone a repository straight into Prorab.
@@ -44,6 +45,8 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 The interface is inspired by Arch Linux tiling setups: folders act as workspaces, panels are tiles, and the project card resembles fastfetch. It is available in English and Russian, with a switch in the settings.
 
 ![Prorab offering to extend a short README](docs/list.png)
+
+![Claude Code fixing a failing test in a project](docs/claude.png)
 
 ![Diagram of what depends on what in a group of projects](docs/links.png)
 
@@ -117,7 +120,8 @@ git push --follow-tags
 - [ ] **Tasks and groups:** due dates, progress, running related services together
 - [ ] **Project ideas:** start with just a description, key features and tasks, no folder needed. When it is time to build, connect git, create the repository and deploy staging right from the idea
 - [x] **Links:** groups of related projects and a dependency diagram, from code or with Claude Code
-- [ ] **Claude Code in projects:** send a prompt to a local project from Prorab and follow the work
+- [x] **Claude Code in projects:** send a prompt to a local project from Prorab and follow the work
+- [ ] **Your servers:** see and control a VPS or shared hosting from Prorab
 - [ ] **AI:** ideas, project analysis, README drafts and translation of project descriptions via Claude Code CLI or the Claude API
 - [ ] **Staging:** create staging environments on your own servers
 - [ ] **Distribution:** auto-updates, macOS and Linux builds
@@ -129,6 +133,7 @@ git push --follow-tags
 - The interface is sandboxed and can only call a fixed set of actions.
 - Access tokens are encrypted by the operating system and stored only on your computer. They are never written to a repository's git config. Private SSH keys are never read.
 - Local pipelines run in containers without access to Docker, your GitHub token or files listed in `.gitignore`. The download of act is verified by checksum.
+- Prompts in a project go to Claude Code with your own account. It can read the project's files and applies your Claude Code settings. What it may change depends on the mode you choose, and actions that would need a confirmation are denied.
 - When you ask Claude Code to analyze links, it gets README excerpts, package lists, variable names and server addresses. Code, `.env` files and variable values are not passed.
 - HTML inside a README is not rendered.
 - Credentials embedded in a git remote URL are never shown, and `.env` files are never read.

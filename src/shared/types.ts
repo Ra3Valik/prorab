@@ -61,6 +61,11 @@ export type Service = { name: string; url: string }
 
 export type Containers = { running: number; sites: Service[] }
 
+/** Что можно Claude в проекте: читать, менять файлы, ещё и запускать команды */
+export type ChatMode = 'read' | 'edit' | 'full'
+export type ChatItem = { kind: 'user' | 'text' | 'tool' | 'denied' | 'error'; text: string }
+export type Chat = { projectId: string; running: boolean; session: string | null; items: ChatItem[] }
+
 export type Ping = { ok: boolean; text: string }
 
 export type Inspection = {
@@ -111,6 +116,11 @@ export type Api = {
   buildGraph(projectIds: string[], ai: boolean): Promise<Graph>
   /** Спрашивает папку и возвращает её подпапки, похожие на проекты */
   findProjects(): Promise<string[]>
+  chats(): Promise<Chat[]>
+  sendChat(projectId: string, prompt: string, mode: ChatMode): Promise<void>
+  stopChat(projectId: string): Promise<void>
+  resetChat(projectId: string): Promise<void>
+  openTerminal(projectId: string): Promise<void>
   tools(): Promise<ToolStatus[]>
   startTool(id: string): Promise<void>
   accounts(): Promise<Account[]>
@@ -134,4 +144,4 @@ export type Api = {
   windowAction(action: 'minimize' | 'maximize' | 'close'): Promise<void>
 }
 
-export type Bridge = Api & { onRun(callback: (run: Run) => void): () => void }
+export type Bridge = Api & { onRun(callback: (run: Run) => void): () => void; onChat(callback: (chat: Chat) => void): () => void }

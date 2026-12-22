@@ -1,13 +1,13 @@
 import { moveProject, ordered, togglePin } from '../../shared/order'
 import { languageOf, setLanguage, switchLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
-import type { Folder, Project, Run, Store } from '../../shared/types'
+import type { Chat, ChatMode, Folder, Project, Run, Store } from '../../shared/types'
 import { Connections } from './Connections'
 import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
 import { Links, newProject } from './Links'
 import { ProjectView } from './ProjectView'
 
-type Dialog = { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
+type Dialog = { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -49,6 +49,7 @@ export function App() {
   const [page, setPage] = useState<'projects' | 'connections' | 'links'>('projects')
   const [linkGroup, setLinkGroup] = useState<string | null>(null)
   const [runs, setRuns] = useState<Run[]>([])
+  const [chats, setChats] = useState<Chat[]>([])
   const search = useRef<HTMLInputElement>(null)
 
   const fail = (e: unknown) => setError(errorText(e))
@@ -56,9 +57,15 @@ export function App() {
   useEffect(() => {
     window.prorab.load().then(setStore, fail)
     window.prorab.runs().then(setRuns, fail)
-    return window.prorab.onRun((run) =>
+    window.prorab.chats().then(setChats, fail)
+    const offRun = window.prorab.onRun((run) =>
       setRuns((old) => [...old.filter((r) => r.projectId !== run.projectId || r.command !== run.command), run]),
     )
+    const offChat = window.prorab.onChat((chat) => setChats((old) => [...old.filter((c) => c.projectId !== chat.projectId), chat]))
+    return () => {
+      offRun()
+      offChat()
+    }
   }, [])
 
   setLanguage(store?.language ?? languageOf(navigator.language))
@@ -93,8 +100,13 @@ export function App() {
   /** Для долгих дел: пока шёл анализ, список проектов могли изменить */
   const update = (change: (old: Store) => Store) => save(change(latest.current!))
 
+  function sendChat(project: Project, prompt: string, mode: ChatMode) {
+    if (!project.trusted) return setDialog({ kind: 'trust', project, command: 'claude', run: (p) => sendChat(p, prompt, mode) })
+    window.prorab.sendChat(project.id, prompt, mode).catch(fail)
+  }
+
   async function start(project: Project, command: string) {
-    if (!project.trusted) return setDialog({ kind: 'trust', project, command })
+    if (!project.trusted) return setDialog({ kind: 'trust', project, command, run: (p) => void start(p, command) })
     try {
       if (await window.prorab.needsAct(project.id, command)) return setDialog({ kind: 'act', project, command })
       await window.prorab.start(project.id, command)
@@ -299,6 +311,7 @@ export function App() {
                   >
                     <b>{p.name}</b>
                     {runs.some((r) => r.projectId === p.id && r.running) && <em>{tr('запущен')}</em>}
+                    {chats.some((c) => c.projectId === p.id && c.running) && <em className="ai">claude</em>}
                     <span>{p.description || p.path}</span>
                   </button>
                   <button
@@ -331,6 +344,9 @@ export function App() {
               onError={fail}
               runs={runs.filter((r) => r.projectId === selected.id)}
               onStart={(command) => void start(selected, command)}
+              chat={chats.find((c) => c.projectId === selected.id)}
+              onSend={(prompt, mode) => sendChat(selected, prompt, mode)}
+              onReset={() => window.prorab.resetChat(selected.id).then(() => setChats((old) => old.filter((c) => c.projectId !== selected.id)), fail)}
               groups={store.groups.filter((g) => g.projectIds.includes(selected.id))}
               projects={projects}
               onOpen={reveal}
@@ -381,7 +397,7 @@ export function App() {
             const project = { ...dialog.project, trusted: true }
             await save({ ...store, projects: projects.map((p) => (p.id === project.id ? project : p)) })
             setDialog(null)
-            void start(project, dialog.command)
+            dialog.run(project)
           }}
         />
       )}
