@@ -70,7 +70,8 @@ export function createRunner(onChange: (run: Run) => void) {
           .replace(/\r\n/g, '\n')
           .replace(/^bash: (cannot set terminal process group|no job control).*\n/gm, '')
         run.log = (run.log + text).slice(-MAX_LOG)
-        run.url ??= findUrl(run.log)
+        // Compose пишет в лог порты внутри контейнеров, снаружи они другие. Адреса найдёт docker.ts
+        if (!/\bdocker[ -]compose\b/.test(command)) run.url ??= findUrl(run.log)
         timer ??= setTimeout(flush, 100)
       }
       for (const stream of [child.stdout!, child.stderr!]) stream.setEncoding('utf8').on('data', append)

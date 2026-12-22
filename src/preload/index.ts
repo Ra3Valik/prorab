@@ -10,6 +10,7 @@ const api: Bridge = {
   openFolder: (projectId) => ipcRenderer.invoke('openFolder', projectId),
   openUrl: (url) => ipcRenderer.invoke('openUrl', url),
   ping: (url) => ipcRenderer.invoke('ping', url),
+  services: (projectId) => ipcRenderer.invoke('services', projectId),
   runs: () => ipcRenderer.invoke('runs'),
   start: (projectId, command) => ipcRenderer.invoke('start', projectId, command),
   stop: (projectId, command) => ipcRenderer.invoke('stop', projectId, command),

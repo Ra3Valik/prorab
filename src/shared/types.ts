@@ -40,6 +40,9 @@ export type Run = {
   url: string | null
 }
 
+/** Сайт в контейнере проекта. name это заголовок страницы или имя сервиса */
+export type Service = { name: string; url: string }
+
 export type Ping = { ok: boolean; text: string }
 
 export type Inspection = {
@@ -75,6 +78,8 @@ export type Api = {
   openFolder(projectId: string): Promise<void>
   openUrl(url: string): Promise<void>
   ping(url: string): Promise<Ping>
+  /** Сайты, открытые сейчас в контейнерах проекта */
+  services(projectId: string): Promise<Service[]>
   runs(): Promise<Run[]>
   start(projectId: string, command: string): Promise<void>
   stop(projectId: string, command: string): Promise<void>

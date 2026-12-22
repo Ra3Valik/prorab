@@ -1,8 +1,9 @@
+import { normalizeUrl } from '../../shared/url'
 import { isBotProject, tr, type Key } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Command, Folder, Inspection, Ping, Project, Run, ToolStatus } from '../../shared/types'
+import type { Command, Folder, Inspection, Ping, Project, Run, Service, ToolStatus } from '../../shared/types'
 
 const CRANE = String.raw`
      _|\____________
@@ -184,6 +185,27 @@ export function ProjectView(props: {
   ]
   // Меняется, когда сервер поднялся или остановился: повод проверить локальный адрес заново
   const listening = runs.filter((r) => r.running).map((r) => r.command + r.url).join()
+  const [services, setServices] = useState<Service[]>([])
+  useEffect(() => {
+    let live = true
+    let busy = false
+    const refresh = () => {
+      if (busy) return
+      busy = true
+      window.prorab.services(project.id).then((s) => live && setServices(s), onError).finally(() => (busy = false))
+    }
+    refresh()
+    // Контейнеры поднимаются не сразу, поэтому первые две минуты смотрим чаще
+    const poll = setInterval(refresh, 5000)
+    const stop = setTimeout(() => clearInterval(poll), 120_000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      live = false
+      clearInterval(poll)
+      clearTimeout(stop)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [project.path, listening, checks])
   const setup = commands.find((c) => c.kind === 'setup')
   const main = commands.find((c) => c.kind === 'start')
   const test = commands.find((c) => c.kind === 'test')
@@ -194,7 +216,11 @@ export function ProjectView(props: {
   const onEdit = () => props.onEdit({ telegram, needs }, found?.summary ?? '')
   const unset = <button className="link" onClick={onEdit}>{tr('указать')}</button>
   const localUrl = project.localUrl || runs.find((r) => r.running && r.url)?.url
-  const address = (url: string) => <>{link(url)} <PingStatus key={`${listening}${checks}`} url={url} onError={onError} /></>
+  const local: Service[] = [
+    ...(localUrl ? [services.find((s) => s.url === normalizeUrl(localUrl)) ?? { name: '', url: localUrl }] : []),
+    ...services.filter((s) => s.url !== normalizeUrl(localUrl ?? '')),
+  ]
+  const address = (url: string, name = '') => <>{link(url)} {name && `${name} `}<PingStatus key={`${listening}${checks}${name}`} url={url} onError={onError} /></>
   const openTelegram = (path: string) => window.prorab.openUrl(`https://t.me/${path}`).catch(onError)
   const run = runs.find((r) => r.command === shown) ?? runs.at(-1)
   const running = (command: string) => runs.some((r) => r.command === command && r.running)
@@ -221,7 +247,7 @@ export function ProjectView(props: {
           {project.description && <p>{project.description}</p>}
           <dl>
             {(bot || isBot) && <><dt>Telegram</dt><dd>{bot ? <>{link(`https://t.me/${bot}`, `@${bot}`)}{miniApp && <>, {link(`https://t.me/${telegram}`, 'Mini App')}</>}</> : unset}</dd></>}
-            <dt>{tr('Локально')}</dt><dd>{localUrl ? address(localUrl) : <>{unset}{main && <span className="dim">{tr(' или запустите проект, адрес найдётся сам')}</span>}</>}</dd>
+            <dt>{tr('Локально')}</dt><dd>{local.length ? <ul className="needs">{local.map((s) => <li key={s.url}>{address(s.url, s.name)}</li>)}</ul> : <>{unset}{main && <span className="dim">{tr(' или запустите проект, адрес найдётся сам')}</span>}</>}</dd>
             <dt>{tr('На сервере')}</dt><dd>{project.stagingUrl ? address(project.stagingUrl) : <>{unset}<span className="dim">{tr(', чтобы видеть, жив ли проект')}</span></>}</dd>
             {needs.length > 0 && <><dt>{tr('Нужны')}</dt><dd><Needs key={needs.join()} ids={needs} onError={onError} /></dd></>}
             <dt>{tr('На диске')}</dt>
@@ -245,7 +271,7 @@ export function ProjectView(props: {
             {setup && action(setup, tr('Установить зависимости'), tr('Прервать установку'), 'primary')}
             {main && action(main, tr('Запустить'), tr('Остановить'), setup ? 'action' : 'primary')}
             {test && action(test, tr('Прогнать тесты'), tr('Прервать тесты'))}
-            {(localUrl || project.stagingUrl) && (
+            {(local.length > 0 || project.stagingUrl) && (
               <button className="action" title={tr('Проверить, отвечает ли проект локально и на сервере')} onClick={() => setChecks(checks + 1)}>{tr('Проверить адреса')}</button>
             )}
             {bot && <button className="action" onClick={() => openTelegram(bot)}>{tr('Открыть бота')}</button>}

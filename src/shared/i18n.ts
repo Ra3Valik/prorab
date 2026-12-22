@@ -235,6 +235,7 @@ const en = {
   'Папка проекта': 'Project folder',
   'неверный адрес': 'invalid address',
   'отвечает, {status}, {ms} мс': 'up, {status}, {ms} ms',
+  'отвечает, сертификат не доверенный': 'up, untrusted certificate',
   'ошибка сервера, {status}': 'server error, {status}',
   'не отвечает': 'not responding',
   'Сначала разрешите запуск команд для этого проекта': 'Allow running commands for this project first',

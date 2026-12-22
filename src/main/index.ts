@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { Api, Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
+import { dockerServices } from './docker'
 import { checkRemote, cloneRepo, fetchRepos, gitSystems } from './git'
 import { inspect } from './inspect'
 import { createRunner } from './runner'
@@ -76,9 +77,14 @@ const api: Api = {
       void response.body?.cancel()
       const ok = response.status < 500
       return { ok, text: ok ? tr('отвечает, {status}, {ms} мс', { status: response.status, ms: Date.now() - started }) : tr('ошибка сервера, {status}', { status: response.status }) }
-    } catch {
+    } catch (e) {
+      // Обычное дело для локального https: сервер жив, но сертификат самоподписанный
+      if (String(e).includes('ERR_CERT_')) return { ok: true, text: tr('отвечает, сертификат не доверенный') }
       return { ok: false, text: tr('не отвечает') }
     }
+  },
+  async services(projectId) {
+    return dockerServices(findProject(projectId).path)
   },
   async runs() {
     return runner.list()

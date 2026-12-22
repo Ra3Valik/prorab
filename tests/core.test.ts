@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { inspect, isThin, originUrl, summarize } from '../src/main/inspect.ts'
 import { createServer } from 'node:http'
 import { cloneRepo, fetchLogin, fetchRepos, gitBase, parseDistros } from '../src/main/git.ts'
+import { parseContainers, probe } from '../src/main/docker.ts'
 import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
 import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
@@ -208,4 +209,37 @@ test('перевод: подстановки совпадают, кирилли�
   assert.deepEqual(emptyStore().folders.map((f) => f.name), ['Work', 'Personal'])
   setLanguage('ru')
   assert.equal(tr('ошибка, код {code}', { code: 2 }), 'ошибка, код 2')
+})
+
+test('docker: порты контейнеров проекта и поиск сайтов', async () => {
+  const row = (id: string, ports: string, name: string, dir: string) => [id, ports, name, dir].join('\t')
+  const output = [
+    row('a', '0.0.0.0:15672->15672/tcp, [::]:15672->15672/tcp, 0.0.0.0:5672->5672/tcp', 'rabbit', '/home/me/shop'),
+    row('b', '127.0.0.1:8000-8001->80-81/tcp, 9000/tcp, 0.0.0.0:53->53/udp', 'web', '/home/me/shop/docker'),
+    row('c', '0.0.0.0:9999->80/tcp', 'other', '/home/me/shop-old'),
+    row('d', '0.0.0.0:7777->80/tcp', 'win', 'C:\\Work\\App'),
+  ].join('\n')
+  const ports = (dir: string) => parseContainers(output, dir).map((p) => [p.name, p.port, p.inner])
+  assert.deepEqual(ports('/home/me/shop'), [['rabbit', 5672, 5672], ['web', 8000, 80], ['web', 8001, 81], ['rabbit', 15672, 15672]])
+  assert.deepEqual(ports('c:/work/app/'), [['win', 7777, 80]])
+
+  let status = 502
+  let hits = 0
+  const site = createServer((_q, r) => {
+    hits++
+    r.writeHead(status, { 'content-type': 'text/html' }).end('<title>\n Tom &amp; Co </title>')
+  }).listen(0)
+  try {
+    const port = (site.address() as { port: number }).port
+    const web = { id: 'x', name: 'web', port, inner: 80 }
+    assert.equal((await probe(web))?.name, 'web')
+    status = 200
+    assert.equal((await probe(web))?.name, 'Tom & Co')
+    await probe(web)
+    assert.equal(await probe({ ...web, id: 'db', inner: 3306 }), null)
+    assert.equal(hits, 2)
+  } finally {
+    site.close()
+  }
+  assert.equal(await probe({ id: 'y', name: 'dead', port: 1, inner: 80 }), null)
 })
