@@ -1,12 +1,14 @@
+import { getLanguage, tr } from '../shared/i18n.ts'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Store } from '../shared/types'
 
 export const emptyStore = (): Store => ({
   version: 1,
+  language: getLanguage(),
   folders: [
-    { id: 'work', name: 'Рабочие', color: '#1793D1' },
-    { id: 'personal', name: 'Личные', color: '#8CC265' },
+    { id: 'work', name: tr('Рабочие'), color: '#1793D1' },
+    { id: 'personal', name: tr('Личные'), color: '#8CC265' },
   ],
   projects: [],
   tools: [],
@@ -20,6 +22,7 @@ export function assertStore(v: unknown): asserts v is Store {
   const ok =
     isObject(v) &&
     v.version === 1 &&
+    (v.language === 'ru' || v.language === 'en') &&
     Array.isArray(v.folders) &&
     v.folders.every((f) => hasStrings(f, ['id', 'name', 'color'])) &&
     Array.isArray(v.tools) &&
@@ -36,7 +39,7 @@ export function assertStore(v: unknown): asserts v is Store {
         Array.isArray(p.tags) &&
         p.tags.every((t) => typeof t === 'string'),
     )
-  if (!ok) throw new Error('Неверный формат данных')
+  if (!ok) throw new Error(tr('Неверный формат данных'))
 }
 
 /** Повреждённый файл не затирается: он переименовывается, а путь копии возвращается в `backup`. */
@@ -47,6 +50,7 @@ export function loadStore(file: string): { store: Store; backup?: string } {
     const store = JSON.parse(raw)
     // Поля, которых не было в прошлых версиях
     store.tools ??= []
+    store.language ??= 'ru'
     store.projects = store.projects.map((p: object) => ({ telegram: '', commands: [], trusted: false, needs: null, ...p }))
     assertStore(store)
     return { store }

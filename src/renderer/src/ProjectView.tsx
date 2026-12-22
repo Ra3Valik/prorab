@@ -1,3 +1,4 @@
+import { isBotProject, tr, type Key } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -15,18 +16,18 @@ const CRANE = String.raw`
  /___________\ `.slice(1)
 
 function draftReadme(project: Project, found: Inspection): string {
-  const old = found.readme?.text.trim() || `# ${project.name}\n\n${project.description || 'Что делает проект и для кого он.'}`
+  const old = found.readme?.text.trim() || `# ${project.name}\n\n${project.description || tr('Что делает проект и для кого он.')}`
   const sections = [
-    ['Стек', found.stack.map((s) => `- ${s}`).join('\n')],
-    ['Установка', 'Что нужно установить и какие команды выполнить.'],
-    ['Запуск', 'Как запустить проект локально.'],
-    ['Тесты', 'Как проверить, что всё работает.'],
+    [tr('Стек'), found.stack.map((s) => `- ${s}`).join('\n')],
+    [tr('Установка'), tr('Что нужно установить и какие команды выполнить.')],
+    [tr('Запуск'), tr('Как запустить проект локально.')],
+    [tr('Тесты'), tr('Как проверить, что всё работает.')],
   ] as const
   const missing = sections.filter(([title, body]) => body && !old.toLowerCase().includes(`# ${title.toLowerCase()}`))
   return [old, ...missing.map(([title, body]) => `## ${title}\n\n${body}`)].join('\n\n') + '\n'
 }
 
-const GROUPS: [Command['kind'], string][] = [
+const GROUPS: [Command['kind'], Key][] = [
   ['setup', 'Подготовка'],
   ['start', 'Запуск'],
   ['test', 'Тесты'],
@@ -34,9 +35,9 @@ const GROUPS: [Command['kind'], string][] = [
 ]
 
 function runStatus(run: Run): string {
-  if (run.running) return 'работает'
-  if (run.stopped) return 'остановлено'
-  return run.code === 0 ? 'готово' : `ошибка${run.code === null ? '' : `, код ${run.code}`}`
+  if (run.running) return tr('работает')
+  if (run.stopped) return tr('остановлено')
+  return run.code === 0 ? tr('готово') : run.code === null ? tr('ошибка') : tr('ошибка, код {code}', { code: run.code })
 }
 
 function Log({ run }: { run: Run }) {
@@ -50,13 +51,13 @@ function Log({ run }: { run: Run }) {
       ref={ref}
       className="log"
       tabIndex={0}
-      aria-label={`Вывод ${run.command}`}
+      aria-label={tr('Вывод {command}', { command: run.command })}
       onScroll={(e) => {
         const el = e.currentTarget
         follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 30
       }}
     >
-      {run.log || (run.running ? 'Жду вывод…' : 'Команда ничего не вывела.')}
+      {run.log || (run.running ? tr('Жду вывод…') : tr('Команда ничего не вывела.'))}
     </pre>
   )
 }
@@ -67,7 +68,7 @@ function PingStatus({ url, onError }: { url: string; onError(e: unknown): void }
   useEffect(() => {
     window.prorab.ping(url).then(setPing, onError)
   }, [url])
-  return <span className={ping ? (ping.ok ? 'good' : 'bad') : 'dim'}>{ping?.text ?? 'проверяю…'}</span>
+  return <span className={ping ? (ping.ok ? 'good' : 'bad') : 'dim'}>{ping?.text ?? tr('проверяю…')}</span>
 }
 
 function Needs({ ids, onError }: { ids: string[]; onError(e: unknown): void }) {
@@ -98,28 +99,28 @@ function Needs({ ids, onError }: { ids: string[]; onError(e: unknown): void }) {
     })
   }, [tools])
 
-  if (!tools) return <span className="dim">проверяю…</span>
+  if (!tools) return <span className="dim">{tr('проверяю…')}</span>
   return (
     <ul className="needs">
       {tools.filter((t) => ids.includes(t.id)).map((t) => (
         <li key={t.id}>
           {t.name}{' '}
           {t.running ? (
-            <span className="good">работает</span>
+            <span className="good">{tr('работает')}</span>
           ) : waiting.includes(t.id) ? (
-            <span className="dim">запускается…</span>
+            <span className="dim">{tr('запускается…')}</span>
           ) : t.installed ? (
             <>
-              <span className="bad">не запущен</span>{' '}
+              <span className="bad">{tr('не запущен')}</span>{' '}
               <button
                 className="link"
                 onClick={() => window.prorab.startTool(t.id).then(() => setWaiting((old) => [...old, t.id]), onError)}
               >
-                запустить {t.name}
+                {tr('запустить {name}', { name: t.name })}
               </button>
             </>
           ) : (
-            <span className="bad">не установлен</span>
+            <span className="bad">{tr('не установлен')}</span>
           )}
         </li>
       ))}
@@ -186,12 +187,12 @@ export function ProjectView(props: {
   const setup = commands.find((c) => c.kind === 'setup')
   const main = commands.find((c) => c.kind === 'start')
   const test = commands.find((c) => c.kind === 'test')
-  const isBot = project.tags.includes('бот')
+  const isBot = isBotProject(project.tags)
   const telegram = project.telegram || (isBot && found?.telegram) || ''
   const [bot, miniApp] = telegram.split('/')
   const needs = project.needs ?? found?.needs ?? []
   const onEdit = () => props.onEdit({ telegram, needs }, found?.summary ?? '')
-  const unset = <button className="link" onClick={onEdit}>указать</button>
+  const unset = <button className="link" onClick={onEdit}>{tr('указать')}</button>
   const localUrl = project.localUrl || runs.find((r) => r.running && r.url)?.url
   const address = (url: string) => <>{link(url)} <PingStatus key={`${listening}${checks}`} url={url} onError={onError} /></>
   const openTelegram = (path: string) => window.prorab.openUrl(`https://t.me/${path}`).catch(onError)
@@ -213,53 +214,53 @@ export function ProjectView(props: {
   return (
     <div className="stack">
       <section className="tile fetch" style={{ '--c': folder?.color } as React.CSSProperties}>
-        <h2>О проекте</h2>
+        <h2>{tr('О проекте')}</h2>
         <pre aria-hidden="true">{CRANE}</pre>
         <div>
           <h1>{project.name}</h1>
           {project.description && <p>{project.description}</p>}
           <dl>
             {(bot || isBot) && <><dt>Telegram</dt><dd>{bot ? <>{link(`https://t.me/${bot}`, `@${bot}`)}{miniApp && <>, {link(`https://t.me/${telegram}`, 'Mini App')}</>}</> : unset}</dd></>}
-            <dt>Локально</dt><dd>{localUrl ? address(localUrl) : <>{unset}{main && <span className="dim"> или запустите проект, адрес найдётся сам</span>}</>}</dd>
-            <dt>На сервере</dt><dd>{project.stagingUrl ? address(project.stagingUrl) : <>{unset}<span className="dim">, чтобы видеть, жив ли проект</span></>}</dd>
-            {needs.length > 0 && <><dt>Нужны</dt><dd><Needs key={needs.join()} ids={needs} onError={onError} /></dd></>}
-            <dt>На диске</dt>
+            <dt>{tr('Локально')}</dt><dd>{localUrl ? address(localUrl) : <>{unset}{main && <span className="dim">{tr(' или запустите проект, адрес найдётся сам')}</span>}</>}</dd>
+            <dt>{tr('На сервере')}</dt><dd>{project.stagingUrl ? address(project.stagingUrl) : <>{unset}<span className="dim">{tr(', чтобы видеть, жив ли проект')}</span></>}</dd>
+            {needs.length > 0 && <><dt>{tr('Нужны')}</dt><dd><Needs key={needs.join()} ids={needs} onError={onError} /></dd></>}
+            <dt>{tr('На диске')}</dt>
             <dd>
               {found && !found.exists ? (
-                <span className="bad">{project.path} (папка не найдена, <button className="link" onClick={onEdit}>указать другую</button>)</span>
+                <span className="bad">{project.path} ({tr('папка не найдена')}, <button className="link" onClick={onEdit}>{tr('указать другую')}</button>)</span>
               ) : (
                 <button className="link" onClick={() => window.prorab.openFolder(project.id).catch(onError)}>{project.path}</button>
               )}
             </dd>
-            {found?.remote && <><dt>Репозиторий</dt><dd>{link(found.remote)}{found.branch && `, ветка ${found.branch}`}{' '}
-              {access === 'checking' ? <span className="dim">проверяю…</span> : access ? <span className={access.ok ? 'good' : 'bad'}>{access.text}</span> : (
-                <button className="link" onClick={() => { setAccess('checking'); window.prorab.checkRemote(project.id).then(setAccess, (e) => { setAccess(null); onError(e) }) }}>проверить доступ</button>
+            {found?.remote && <><dt>{tr('Репозиторий')}</dt><dd>{link(found.remote)}{found.branch && tr(', ветка {branch}', { branch: found.branch })}{' '}
+              {access === 'checking' ? <span className="dim">{tr('проверяю…')}</span> : access ? <span className={access.ok ? 'good' : 'bad'}>{access.text}</span> : (
+                <button className="link" onClick={() => { setAccess('checking'); window.prorab.checkRemote(project.id).then(setAccess, (e) => { setAccess(null); onError(e) }) }}>{tr('проверить доступ')}</button>
               )}</dd></>}
-            {found?.branch && !found.remote && <><dt>Ветка</dt><dd>{found.branch}</dd></>}
-            {!!found?.stack.length && <><dt>Стек</dt><dd>{found.stack.join(', ')}</dd></>}
-            {project.tags.length > 0 && <><dt>Теги</dt><dd>{project.tags.join(', ')}</dd></>}
+            {found?.branch && !found.remote && <><dt>{tr('Ветка')}</dt><dd>{found.branch}</dd></>}
+            {!!found?.stack.length && <><dt>{tr('Стек')}</dt><dd>{found.stack.join(', ')}</dd></>}
+            {project.tags.length > 0 && <><dt>{tr('Теги')}</dt><dd>{project.tags.join(', ')}</dd></>}
           </dl>
-          {found?.envMissing && <p className="warn">Есть .env.example, но нет .env. Скопируйте файл и заполните значения, иначе проект может не запуститься.</p>}
+          {found?.envMissing && <p className="warn">{tr('Есть .env.example, но нет .env. Скопируйте файл и заполните значения, иначе проект может не запуститься.')}</p>}
           <div className="actions-row">
-            {setup && action(setup, 'Установить зависимости', 'Прервать установку', 'primary')}
-            {main && action(main, 'Запустить', 'Остановить', setup ? 'action' : 'primary')}
-            {test && action(test, 'Прогнать тесты', 'Прервать тесты')}
+            {setup && action(setup, tr('Установить зависимости'), tr('Прервать установку'), 'primary')}
+            {main && action(main, tr('Запустить'), tr('Остановить'), setup ? 'action' : 'primary')}
+            {test && action(test, tr('Прогнать тесты'), tr('Прервать тесты'))}
             {(localUrl || project.stagingUrl) && (
-              <button className="action" title="Проверить, отвечает ли проект локально и на сервере" onClick={() => setChecks(checks + 1)}>Проверить адреса</button>
+              <button className="action" title={tr('Проверить, отвечает ли проект локально и на сервере')} onClick={() => setChecks(checks + 1)}>{tr('Проверить адреса')}</button>
             )}
-            {bot && <button className="action" onClick={() => openTelegram(bot)}>Открыть бота</button>}
-            {miniApp && <button className="action" title="Если Telegram пишет, что приложение не найдено, создайте его в BotFather командой /newapp" onClick={() => openTelegram(telegram)}>Открыть Mini App</button>}
-            {commands.length > 0 && <button className="quiet" onClick={() => setTab('run')}>Все команды</button>}
-            {found?.exists && commands.length === 0 && <button className="quiet" onClick={onEdit}>Добавить команду запуска</button>}
+            {bot && <button className="action" onClick={() => openTelegram(bot)}>{tr('Открыть бота')}</button>}
+            {miniApp && <button className="action" title={tr('Если Telegram пишет, что приложение не найдено, проверьте его короткое имя в BotFather')} onClick={() => openTelegram(telegram)}>{tr('Открыть Mini App')}</button>}
+            {commands.length > 0 && <button className="quiet" onClick={() => setTab('run')}>{tr('Все команды')}</button>}
+            {found?.exists && commands.length === 0 && <button className="quiet" onClick={onEdit}>{tr('Добавить команду запуска')}</button>}
           </div>
         </div>
-        <button className="quiet edit" onClick={onEdit}>Изменить</button>
+        <button className="quiet edit" onClick={onEdit}>{tr('Изменить')}</button>
       </section>
 
       <section className="tile readme">
         <h2 className="tabs">
           <button aria-pressed={tab === 'readme'} onClick={() => setTab('readme')}>{readme?.file ?? 'README'}</button>
-          <button aria-pressed={tab === 'run'} onClick={() => setTab('run')}>Команды{active > 0 && ` (${active})`}</button>
+          <button aria-pressed={tab === 'run'} onClick={() => setTab('run')}>{tr('Команды')}{active > 0 && ` (${active})`}</button>
         </h2>
         {tab === 'run' ? (
           <div className="runner">
@@ -268,7 +269,7 @@ export function ProjectView(props: {
                 const items = commands.filter((c) => c.kind === kind)
                 return items.length > 0 && (
                   <section key={kind}>
-                    <h3>{title}</h3>
+                    <h3>{tr(title)}</h3>
                     {items.map((c) => {
                       const last = runs.find((r) => r.command === c.command)
                       return (
@@ -277,8 +278,8 @@ export function ProjectView(props: {
                             {c.command}
                             {last && <small>{runStatus(last)}</small>}
                           </button>
-                          <button className="action" onClick={() => toggle(c.command)} aria-label={`${last?.running ? 'Остановить' : 'Запустить'} ${c.command}`}>
-                            {last?.running ? 'Стоп' : 'Пуск'}
+                          <button className="action" onClick={() => toggle(c.command)} aria-label={last?.running ? tr('Остановить {command}', { command: c.command }) : tr('Запустить {command}', { command: c.command })}>
+                            {last?.running ? tr('Стоп') : tr('Пуск')}
                           </button>
                         </div>
                       )
@@ -286,7 +287,7 @@ export function ProjectView(props: {
                   </section>
                 )
               })}
-              <button className="quiet" onClick={onEdit}>Добавить свою команду</button>
+              <button className="quiet" onClick={onEdit}>{tr('Добавить свою команду')}</button>
             </div>
             <div className="output">
               {run ? (
@@ -295,25 +296,25 @@ export function ProjectView(props: {
                   <Log key={run.command} run={run} />
                 </>
               ) : (
-                <p>Запустите команду, и здесь появится её вывод.</p>
+                <p>{tr('Запустите команду, и здесь появится её вывод.')}</p>
               )}
             </div>
           </div>
         ) : draft !== null ? (
           <div className="editor">
-            <textarea aria-label="Текст README" value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
+            <textarea aria-label={tr('Текст README')} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
             <div className="actions">
-              <button className="quiet" onClick={() => setDraft(null)}>Отмена</button>
-              <button className="primary" onClick={saveReadme} disabled={!draft.trim()}>Сохранить README</button>
+              <button className="quiet" onClick={() => setDraft(null)}>{tr('Отмена')}</button>
+              <button className="primary" onClick={saveReadme} disabled={!draft.trim()}>{tr('Сохранить README')}</button>
             </div>
           </div>
         ) : (
           <div className="scroll" tabIndex={0}>
             {found?.exists && (!readme || readme.thin) && (
               <div className="offer">
-                <p>{readme ? 'README совсем короткий. Можно дополнить его разделами про установку и запуск.' : 'В проекте нет README. Можно начать с заготовки.'}</p>
+                <p>{readme ? tr('README совсем короткий. Можно дополнить его разделами про установку и запуск.') : tr('В проекте нет README. Можно начать с заготовки.')}</p>
                 <button className="primary" onClick={() => setDraft(draftReadme(project, found))}>
-                  {readme ? 'Дополнить README' : 'Создать README'}
+                  {readme ? tr('Дополнить README') : tr('Создать README')}
                 </button>
               </div>
             )}

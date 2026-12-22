@@ -11,6 +11,7 @@ import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
 import { emptyStore, loadStore, saveStore } from '../src/main/store.ts'
 import { parseProcesses } from '../src/main/tools.ts'
+import { languageOf, setLanguage, tr, translations } from '../src/shared/i18n.ts'
 import { normalizeTelegram, normalizeUrl } from '../src/shared/url.ts'
 
 const temp = () => mkdtempSync(join(tmpdir(), 'prorab-'))
@@ -192,4 +193,19 @@ test('git-аккаунты: адрес, вход, список, чужой се�
   } finally {
     server.close()
   }
+})
+
+test('перевод: подстановки совпадают, кириллицы в английском нет', () => {
+  const slots = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort()
+  for (const [ru, en] of Object.entries(translations)) {
+    assert.deepEqual(slots(en), slots(ru), ru)
+    assert.doesNotMatch(en, /[А-Яа-яЁё]/)
+  }
+  assert.equal(languageOf('ru-RU'), 'ru')
+  assert.equal(languageOf('en-US'), 'en')
+  setLanguage('en')
+  assert.equal(tr('ошибка, код {code}', { code: 2 }), 'failed, code 2')
+  assert.deepEqual(emptyStore().folders.map((f) => f.name), ['Work', 'Personal'])
+  setLanguage('ru')
+  assert.equal(tr('ошибка, код {code}', { code: 2 }), 'ошибка, код 2')
 })

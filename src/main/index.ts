@@ -1,3 +1,4 @@
+import { languageOf, setLanguage, tr } from '../shared/i18n.ts'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell } from 'electron'
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -24,29 +25,31 @@ const runner = createRunner((run) => {
 
 function findProject(id: unknown): Project {
   const project = loadStore(storeFile()).store.projects.find((p) => p.id === id)
-  if (!project) throw new Error('Проект не найден')
+  if (!project) throw new Error(tr('Проект не найден'))
   return project
 }
 
 function openUrl(url: string) {
   const safe = normalizeUrl(url)
   if (safe) return shell.openExternal(safe)
-  throw new Error('Такой адрес открыть нельзя')
+  throw new Error(tr('Такой адрес открыть нельзя'))
 }
 
 const api: Api = {
   async load() {
     const { store, backup } = loadStore(storeFile())
+    setLanguage(store.language)
     if (backup) {
-      dialog.showErrorBox('Файл с проектами повреждён', `Prorab начал с пустого списка. Старый файл сохранён:\n${backup}`)
+      dialog.showErrorBox(tr('Файл с проектами повреждён'), tr('Prorab начал с пустого списка. Старый файл сохранён:\n{file}', { file: backup }))
     }
     return store
   },
   async save(store) {
     saveStore(storeFile(), store)
+    setLanguage(store.language)
   },
   async pickFolder() {
-    const result = await dialog.showOpenDialog(window!, { title: 'Папка проекта', properties: ['openDirectory'] })
+    const result = await dialog.showOpenDialog(window!, { title: tr('Папка проекта'), properties: ['openDirectory'] })
     return result.filePaths[0] ?? null
   },
   async inspect(path) {
@@ -66,15 +69,15 @@ const api: Api = {
   },
   async ping(url) {
     const safe = normalizeUrl(url)
-    if (!safe) return { ok: false, text: 'неверный адрес' }
+    if (!safe) return { ok: false, text: tr('неверный адрес') }
     const started = Date.now()
     try {
       const response = await net.fetch(safe, { signal: AbortSignal.timeout(8000), credentials: 'omit', cache: 'no-store' })
       void response.body?.cancel()
       const ok = response.status < 500
-      return { ok, text: ok ? `отвечает, ${response.status}, ${Date.now() - started} мс` : `ошибка сервера, ${response.status}` }
+      return { ok, text: ok ? tr('отвечает, {status}, {ms} мс', { status: response.status, ms: Date.now() - started }) : tr('ошибка сервера, {status}', { status: response.status }) }
     } catch {
-      return { ok: false, text: 'не отвечает' }
+      return { ok: false, text: tr('не отвечает') }
     }
   },
   async runs() {
@@ -82,9 +85,9 @@ const api: Api = {
   },
   async start(projectId, command) {
     const project = findProject(projectId)
-    if (!project.trusted) throw new Error('Сначала разрешите запуск команд для этого проекта')
+    if (!project.trusted) throw new Error(tr('Сначала разрешите запуск команд для этого проекта'))
     const known = [...project.commands, ...(await inspect(project.path)).commands.map((c) => c.command)]
-    if (!known.includes(command)) throw new Error('Такой команды в проекте больше нет')
+    if (!known.includes(command)) throw new Error(tr('Такой команды в проекте больше нет'))
     runner.start(project.id, project.path, command)
   },
   async stop(projectId, command) {
@@ -92,9 +95,9 @@ const api: Api = {
   },
   async pickProgram() {
     const result = await dialog.showOpenDialog(window!, {
-      title: 'Программа',
+      title: tr('Программа'),
       properties: ['openFile'],
-      filters: process.platform === 'win32' ? [{ name: 'Программы', extensions: ['exe'] }] : [],
+      filters: process.platform === 'win32' ? [{ name: tr('Программы'), extensions: ['exe'] }] : [],
     })
     return result.filePaths[0] ?? null
   },
@@ -103,7 +106,7 @@ const api: Api = {
   },
   async startTool(id) {
     const path = await toolPath(id, loadStore(storeFile()).store.tools)
-    if (!path) throw new Error('Программа не найдена. Возможно, она не установлена или перемещена')
+    if (!path) throw new Error(tr('Программа не найдена. Возможно, она не установлена или перемещена'))
     const error = await shell.openPath(path)
     if (error) throw new Error(error)
   },
@@ -121,8 +124,8 @@ const api: Api = {
   },
   async clone(accountId, url) {
     const result = await dialog.showOpenDialog(window!, {
-      title: 'Куда клонировать',
-      buttonLabel: 'Клонировать сюда',
+      title: tr('Куда клонировать'),
+      buttonLabel: tr('Клонировать сюда'),
       properties: ['openDirectory', 'createDirectory'],
     })
     const parent = result.filePaths[0]
@@ -189,6 +192,7 @@ app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
 app.on('before-quit', () => runner.stopAll())
 
 app.whenReady().then(() => {
+  setLanguage(languageOf(app.getLocale()))
   for (const [name, handler] of Object.entries(api)) {
     ipcMain.handle(name, (_event, ...args) => (handler as (...a: unknown[]) => unknown)(...args))
   }

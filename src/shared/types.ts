@@ -1,3 +1,5 @@
+import type { Language } from './i18n'
+
 export type Folder = { id: string; name: string; color: string }
 
 export type Project = {
@@ -24,7 +26,7 @@ export type Tool = { id: string; name: string; path: string }
 
 export type ToolStatus = { id: string; name: string; running: boolean; installed: boolean }
 
-export type Store = { version: 1; folders: Folder[]; projects: Project[]; tools: Tool[] }
+export type Store = { version: 1; language: Language; folders: Folder[]; projects: Project[]; tools: Tool[] }
 
 export type Command = { kind: 'setup' | 'start' | 'test' | 'other'; command: string }
 

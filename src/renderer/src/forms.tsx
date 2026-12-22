@@ -1,8 +1,9 @@
+import { isBotProject, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Folder, Project, Tool } from '../../shared/types'
 import { normalizeTelegram, normalizeUrl } from '../../shared/url'
 
-const TAGS = ['приложение', 'сайт', 'бот', 'api', 'библиотека']
+const TAGS = ['приложение', 'сайт', 'бот', 'библиотека'] as const
 const COLORS = [
   ['#1793D1', 'Синий'], ['#8CC265', 'Зелёный'], ['#E05561', 'Красный'], ['#D9A343', 'Жёлтый'],
   ['#C162DE', 'Пурпурный'], ['#42B3C2', 'Бирюзовый'],
@@ -47,7 +48,7 @@ export function Modal(props: {
               {confirming ? props.remove.confirm : props.remove.label}
             </button>
           )}
-          <button type="button" className="quiet" onClick={() => ref.current?.close()}>Отмена</button>
+          <button type="button" className="quiet" onClick={() => ref.current?.close()}>{tr('Отмена')}</button>
           <button className="primary" disabled={busy}>{props.submit}</button>
         </div>
       </form>
@@ -69,7 +70,7 @@ export function ProjectForm(props: {
   const [p, setP] = useState(props.project)
   const [newTag, setNewTag] = useState('')
   const set = (patch: Partial<Project>) => setP((old) => ({ ...old, ...patch }))
-  const tags = [...new Set([...TAGS, ...props.knownTags, ...p.tags])]
+  const tags = [...new Set([...TAGS.map((t) => tr(t)), 'api', ...props.knownTags, ...p.tags])]
 
   const withNewTag = () => {
     const tag = newTag.trim().toLowerCase()
@@ -91,7 +92,7 @@ export function ProjectForm(props: {
     set({ needs: [...new Set([...needs, tool.id])] })
   }
 
-  const isBot = p.tags.includes('бот')
+  const isBot = isBotProject(p.tags)
 
   const urlField = (key: 'localUrl' | 'stagingUrl', label: string, placeholder: string, hint: string) => (
     <label>
@@ -101,7 +102,7 @@ export function ProjectForm(props: {
         placeholder={placeholder}
         spellCheck={false}
         onChange={(e) => {
-          e.target.setCustomValidity(normalizeUrl(e.target.value) === null ? 'Нужен адрес вида localhost:3000 или example.com' : '')
+          e.target.setCustomValidity(normalizeUrl(e.target.value) === null ? tr('Нужен адрес вида localhost:3000 или example.com') : '')
           set({ [key]: e.target.value })
         }}
       />
@@ -111,9 +112,9 @@ export function ProjectForm(props: {
 
   return (
     <Modal
-      title={props.isNew ? 'Новый проект' : 'Изменить проект'}
-      submit={props.isNew ? 'Добавить проект' : 'Сохранить'}
-      remove={props.isNew ? undefined : { label: 'Убрать из Prorab', confirm: 'Точно убрать? Файлы останутся на диске', run: props.onRemove }}
+      title={props.isNew ? tr('Новый проект') : tr('Изменить проект')}
+      submit={props.isNew ? tr('Добавить проект') : tr('Сохранить')}
+      remove={props.isNew ? undefined : { label: tr('Убрать из Prorab'), confirm: tr('Точно убрать? Файлы останутся на диске'), run: props.onRemove }}
       onClose={props.onClose}
       onSubmit={() =>
         props.onSave({
@@ -129,15 +130,15 @@ export function ProjectForm(props: {
         }, custom)
       }
     >
-      <label>Название<input value={p.name} required pattern=".*\S.*" autoFocus onChange={(e) => set({ name: e.target.value })} /></label>
-      <label>Описание<input value={p.description} onChange={(e) => set({ description: e.target.value })} /></label>
+      <label>{tr('Название')}<input value={p.name} required pattern=".*\S.*" autoFocus onChange={(e) => set({ name: e.target.value })} /></label>
+      <label>{tr('Описание')}<input value={p.description} onChange={(e) => set({ description: e.target.value })} /></label>
       {props.summary && props.summary !== p.description && (
         <button type="button" className="link from-readme" title={props.summary} onClick={() => set({ description: props.summary })}>
-          Взять описание из README
+          {tr('Взять описание из README')}
         </button>
       )}
-      <div className="field" role="group" aria-label="Теги">
-        Что это за проект
+      <div className="field" role="group" aria-label={tr('Теги')}>
+        {tr('Что это за проект')}
         <div className="tags">
           {tags.map((t) => (
             <button
@@ -151,8 +152,8 @@ export function ProjectForm(props: {
           ))}
           <input
             value={newTag}
-            placeholder="свой тег"
-            aria-label="Свой тег"
+            placeholder={tr('свой тег')}
+            aria-label={tr('Свой тег')}
             onChange={(e) => setNewTag(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || !newTag.trim()) return
@@ -164,7 +165,7 @@ export function ProjectForm(props: {
         </div>
       </div>
       <div className="field">
-        Папка на диске
+        {tr('Папка на диске')}
         <div className="path">
           <code>{p.path}</code>
           <button
@@ -172,7 +173,7 @@ export function ProjectForm(props: {
             className="quiet"
             onClick={() => window.prorab.pickFolder().then((path) => path && set({ path }))}
           >
-            Выбрать другую
+            {tr('Выбрать другую')}
           </button>
         </div>
       </div>
@@ -181,39 +182,38 @@ export function ProjectForm(props: {
           Telegram
           <input
             value={p.telegram}
-            placeholder="@my_bot или t.me/my_bot/app"
+            placeholder={tr('@my_bot или t.me/my_bot/app')}
             spellCheck={false}
             onChange={(e) => {
               e.target.setCustomValidity(
-                normalizeTelegram(e.target.value) === null ? 'Нужно имя вида @my_bot или ссылка t.me/my_bot/app' : '',
+                normalizeTelegram(e.target.value) === null ? tr('Нужно имя вида @my_bot или ссылка t.me/my_bot/app') : '',
               )
               set({ telegram: e.target.value })
             }}
           />
           <small>
-            Обычный бот: @my_bot. Бот с Mini App: t.me/my_bot/app, где app это короткое имя приложения из BotFather. Если
-            Telegram пишет, что приложение не найдено, его ещё нет в BotFather: создайте командой /newapp.
+            {tr('Обычный бот: @my_bot. Бот с Mini App: t.me/my_bot/app, где app это короткое имя приложения. Его показывает BotFather по команде /myapps.')}
           </small>
         </label>
       )}
       {urlField(
         'localUrl',
-        'Локальный адрес',
+        tr('Локальный адрес'),
         'localhost:3000',
         isBot
-          ? 'Где отвечает сервер бота на этом компьютере. Можно не заполнять: после запуска Prorab возьмёт адрес из лога. Если бот работает без сервера (polling), оставьте пустым.'
-          : 'Где проект открывается на этом компьютере. Можно не заполнять: после запуска Prorab возьмёт адрес из лога.',
+          ? tr('Где отвечает сервер бота на этом компьютере. Можно не заполнять: после запуска Prorab возьмёт адрес из лога. Если бот работает без сервера (polling), оставьте пустым.')
+          : tr('Где проект открывается на этом компьютере. Можно не заполнять: после запуска Prorab возьмёт адрес из лога.'),
       )}
       {urlField(
         'stagingUrl',
-        'Адрес на сервере',
+        tr('Адрес на сервере'),
         isBot ? 'bot.example.com' : 'stage.example.com',
         isBot
-          ? 'Публичный адрес, куда Telegram шлёт обновления или где лежит Mini App. По нему видно, жив ли бот на сервере.'
-          : 'Стейджинг или рабочий сайт: адрес, который открывается из интернета. По нему видно, жив ли проект.',
+          ? tr('Публичный адрес, куда Telegram шлёт обновления или где лежит Mini App. По нему видно, жив ли бот на сервере.')
+          : tr('Стейджинг или рабочий сайт: адрес, который открывается из интернета. По нему видно, жив ли проект.'),
       )}
-      <div className="field" role="group" aria-label="Что должно работать">
-        Что должно работать до запуска
+      <div className="field" role="group" aria-label={tr('Что должно работать')}>
+        {tr('Что должно работать до запуска')}
         <div className="tags">
           {toolChoices.map((t) => (
             <button
@@ -225,21 +225,21 @@ export function ProjectForm(props: {
               {t.name}
             </button>
           ))}
-          <button type="button" onClick={() => void addProgram()}>Другая программа…</button>
+          <button type="button" onClick={() => void addProgram()}>{tr('Другая программа…')}</button>
         </div>
-        <small>На странице проекта будет видно, запущены ли они, и появится кнопка запуска.</small>
+        <small>{tr('На странице проекта будет видно, запущены ли они, и появится кнопка запуска.')}</small>
       </div>
       <label>
-        Папка в Prorab
+        {tr('Папка в Prorab')}
         <select value={p.folderId ?? ''} onChange={(e) => set({ folderId: e.target.value || null })}>
-          <option value="">Без папки</option>
+          <option value="">{tr('Без папки')}</option>
           {props.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
       </label>
       <label>
-        Свои команды, по одной в строке
+        {tr('Свои команды, по одной в строке')}
         <textarea rows={2} value={commands} spellCheck={false} placeholder="python -m app" onChange={(e) => setCommands(e.target.value)} />
-        <small>Только если Prorab не нашёл нужную команду сам. Первая станет кнопкой «Запустить».</small>
+        <small>{tr('Только если Prorab не нашёл нужную команду сам. Первая станет кнопкой «Запустить».')}</small>
       </label>
     </Modal>
   )
@@ -255,22 +255,22 @@ export function FolderForm(props: {
   const [f, setF] = useState(props.folder)
   return (
     <Modal
-      title={props.isNew ? 'Новая папка' : 'Изменить папку'}
-      submit={props.isNew ? 'Создать папку' : 'Сохранить'}
-      remove={props.isNew ? undefined : { label: 'Удалить папку', confirm: 'Точно удалить? Проекты останутся', run: props.onRemove }}
+      title={props.isNew ? tr('Новая папка') : tr('Изменить папку')}
+      submit={props.isNew ? tr('Создать папку') : tr('Сохранить')}
+      remove={props.isNew ? undefined : { label: tr('Удалить папку'), confirm: tr('Точно удалить? Проекты останутся'), run: props.onRemove }}
       onClose={props.onClose}
       onSubmit={() => props.onSave({ ...f, name: f.name.trim() })}
     >
-      <label>Название<input value={f.name} required pattern=".*\S.*" autoFocus onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <label>{tr('Название')}<input value={f.name} required pattern=".*\S.*" autoFocus onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
       <fieldset className="colors">
-        <legend>Цвет</legend>
+        <legend>{tr('Цвет')}</legend>
         {COLORS.map(([color, name]) => (
           <input
             key={color}
             type="radio"
             name="color"
-            aria-label={name}
-            title={name}
+            aria-label={tr(name)}
+            title={tr(name)}
             checked={f.color === color}
             onChange={() => setF({ ...f, color })}
             style={{ '--c': color } as React.CSSProperties}
@@ -283,10 +283,12 @@ export function FolderForm(props: {
 
 export function TrustDialog(props: { project: Project; command: string; onClose(): void; onAllow(): Promise<void> }) {
   return (
-    <Modal title="Первый запуск" submit="Разрешить и запустить" onClose={props.onClose} onSubmit={props.onAllow}>
+    <Modal title={tr('Первый запуск')} submit={tr('Разрешить и запустить')} onClose={props.onClose} onSubmit={props.onAllow}>
       <p>
-        Prorab выполнит <code>{props.command}</code> в папке <code>{props.project.path}</code> с вашими правами. Разрешайте,
-        только если доверяете коду. Для этого проекта вопрос больше не появится.
+        {tr('Prorab выполнит {command} в папке {path} с вашими правами. Разрешайте, только если доверяете коду. Для этого проекта вопрос больше не появится.', {
+          command: props.command,
+          path: props.project.path,
+        })}
       </p>
     </Modal>
   )

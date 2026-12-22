@@ -39,7 +39,7 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Setup hints** when dependencies are not installed or `.env` is missing.
 - **Folders, tags and search** to keep everything organised.
 
-The interface is inspired by Arch Linux tiling setups: folders act as workspaces, panels are tiles, and the project card resembles fastfetch. It is currently available in Russian only.
+The interface is inspired by Arch Linux tiling setups: folders act as workspaces, panels are tiles, and the project card resembles fastfetch. It is available in English and Russian, with a switch in the title bar.
 
 ![Prorab offering to extend a short README](docs/list.png)
 

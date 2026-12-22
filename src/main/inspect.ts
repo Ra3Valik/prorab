@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n.ts'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Inspection } from '../shared/types'
@@ -128,10 +129,10 @@ export async function inspect(path: string): Promise<Inspection> {
 
   const botDeps = ['telegraf', 'grammy', 'node-telegram-bot-api', 'discord.js']
   if (botDeps.some((d) => d in nodeDeps) || /aiogram|telebot|telegram-bot|discord\.py/.test(python)) {
-    result.tags.push('бот')
-  } else if ('electron' in nodeDeps) result.tags.push('приложение')
+    result.tags.push(tr('бот'))
+  } else if ('electron' in nodeDeps) result.tags.push(tr('приложение'))
   else if (['next', 'nuxt', 'react', 'vue', 'svelte'].some((d) => d in nodeDeps) || has('index.html')) {
-    result.tags.push('сайт')
+    result.tags.push(tr('сайт'))
   }
 
   result.telegram =

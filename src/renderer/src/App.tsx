@@ -1,3 +1,4 @@
+import { languageOf, setLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { Folder, Project, Run, Store } from '../../shared/types'
 import { Connections } from './Connections'
@@ -26,11 +27,11 @@ function WindowButtons() {
   )
   return (
     <div className="window-buttons">
-      {button('minimize', 'Свернуть', 'M1 6h10')}
+      {button('minimize', tr('Свернуть'), 'M1 6h10')}
       {full
-        ? button('maximize', 'Вернуть размер', 'M1 4h7v7H1zM4 4V1h7v7H8')
-        : button('maximize', 'Развернуть', 'M1.5 1.5h9v9h-9z')}
-      {button('close', 'Закрыть', 'M1.5 1.5l9 9M10.5 1.5l-9 9')}
+        ? button('maximize', tr('Вернуть размер'), 'M1 4h7v7H1zM4 4V1h7v7H8')
+        : button('maximize', tr('Развернуть'), 'M1.5 1.5h9v9h-9z')}
+      {button('close', tr('Закрыть'), 'M1.5 1.5l9 9M10.5 1.5l-9 9')}
     </div>
   )
 }
@@ -57,6 +58,8 @@ export function App() {
     )
   }, [])
 
+  setLanguage(store?.language ?? languageOf(navigator.language))
+  document.documentElement.lang = store?.language ?? 'en'
   const projects = store?.projects ?? []
   const folders = store?.folders ?? []
   const needle = query.trim().toLowerCase()
@@ -86,7 +89,7 @@ export function App() {
       const known = projects.find((p) => p.path.toLowerCase() === path.toLowerCase())
       if (known) {
         reveal(known)
-        return setError(`Эта папка уже добавлена: ${known.name}`)
+        return setError(tr('Эта папка уже добавлена: {name}', { name: known.name }))
       }
       const found = await window.prorab.inspect(path)
       const project: Project = {
@@ -164,7 +167,7 @@ export function App() {
     return (
       <div className="desktop">
         <header className="bar"><nav /><WindowButtons /></header>
-        <p className="boot">{error || 'Читаю список проектов…'}</p>
+        <p className="boot">{error || tr('Читаю список проектов…')}</p>
       </div>
     )
   }
@@ -174,9 +177,9 @@ export function App() {
   return (
     <div className="desktop">
       <header className="bar">
-        <nav aria-label="Папки">
+        <nav aria-label={tr('Папки')}>
           <button aria-current={!folder && !connections} onClick={() => openFolder(null)} title="Alt+1">
-            Все <small>{projects.length}</small>
+            {tr('Все')} <small>{projects.length}</small>
           </button>
           {folders.map((f, i) => (
             <button
@@ -192,23 +195,31 @@ export function App() {
         </nav>
         {folder && !connections && (
           <button className="quiet" onClick={() => setDialog({ kind: 'folder', folder, isNew: false })}>
-            Изменить папку
+            {tr('Изменить папку')}
           </button>
         )}
         <button
           className="quiet"
           onClick={() => setDialog({ kind: 'folder', folder: { id: crypto.randomUUID(), name: '', color: '#42B3C2' }, isNew: true })}
         >
-          Новая папка
+          {tr('Новая папка')}
         </button>
-        <button className="quiet" aria-pressed={connections} onClick={() => setConnections(!connections)}>Подключения</button>
-        <button className="primary" onClick={() => void addProject()}>Добавить проект</button>
+        <button className="quiet" aria-pressed={connections} onClick={() => setConnections(!connections)}>{tr('Подключения')}</button>
+        <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
+        <button
+          className="quiet"
+          lang={store.language === 'ru' ? 'en' : 'ru'}
+          title={store.language === 'ru' ? 'Switch to English' : 'Переключить на русский'}
+          onClick={() => save({ ...store, language: store.language === 'ru' ? 'en' : 'ru' }).catch(fail)}
+        >
+          {store.language === 'ru' ? 'EN' : 'RU'}
+        </button>
         <WindowButtons />
       </header>
 
       {error && (
         <p className="error" role="alert">
-          {error} <button className="quiet" onClick={() => setError('')}>Закрыть</button>
+          {error} <button className="quiet" onClick={() => setError('')}>{tr('Закрыть')}</button>
         </p>
       )}
 
@@ -216,28 +227,28 @@ export function App() {
         <Connections onError={fail} onCloned={(path) => void addProject(path)} />
       ) : projects.length === 0 ? (
         <main className="tile welcome">
-          <h1>Пока пусто</h1>
-          <p>Укажите папку проекта на диске. Prorab определит стек, найдёт README и git, а в самой папке ничего не изменит.</p>
-          <p>Проекты из WSL лежат в <code>\\wsl.localhost</code>, их можно добавить так же.</p>
+          <h1>{tr('Пока пусто')}</h1>
+          <p>{tr('Укажите папку проекта на диске. Prorab определит стек, найдёт README и git, а в самой папке ничего не изменит.')}</p>
+          <p>{tr('Проекты из WSL лежат в \\\\wsl.localhost, их можно добавить так же.')}</p>
           <div className="actions-row">
-            <button className="primary" onClick={() => void addProject()}>Добавить проект</button>
-            <button className="action" onClick={() => setConnections(true)}>Взять из GitHub или GitLab</button>
+            <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
+            <button className="action" onClick={() => setConnections(true)}>{tr('Взять из GitHub или GitLab')}</button>
           </div>
         </main>
       ) : (
         <div className="tiles">
           <section className="tile list">
-            <h2>Проекты</h2>
+            <h2>{tr('Проекты')}</h2>
             <input
               ref={search}
               type="search"
-              placeholder="Поиск"
-              aria-label="Поиск по проектам"
+              placeholder={tr('Поиск')}
+              aria-label={tr('Поиск по проектам')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
             {tags.length > 0 && (
-              <div className="tags" role="group" aria-label="Теги">
+              <div className="tags" role="group" aria-label={tr('Теги')}>
                 {tags.map((t) => (
                   <button key={t} aria-pressed={t === activeTag} onClick={() => setTag(t === activeTag ? null : t)}>{t}</button>
                 ))}
@@ -253,7 +264,7 @@ export function App() {
                     style={{ '--c': folders.find((f) => f.id === p.folderId)?.color } as React.CSSProperties}
                   >
                     <b>{p.name}</b>
-                    {runs.some((r) => r.projectId === p.id && r.running) && <em>запущен</em>}
+                    {runs.some((r) => r.projectId === p.id && r.running) && <em>{tr('запущен')}</em>}
                     <span>{p.description || p.path}</span>
                   </button>
                 </li>
@@ -261,10 +272,10 @@ export function App() {
             </ul>
             {visible.length === 0 && (
               <p className="none">
-                {needle || activeTag ? 'Ничего не нашлось. Измените поиск или снимите тег.' : 'В этой папке нет проектов.'}
+                {needle || activeTag ? tr('Ничего не нашлось. Измените поиск или снимите тег.') : tr('В этой папке нет проектов.')}
               </p>
             )}
-            <footer><kbd>j</kbd><kbd>k</kbd> выбор <kbd>/</kbd> поиск <kbd>n</kbd> новый</footer>
+            <footer><kbd>j</kbd><kbd>k</kbd> {tr('выбор')} <kbd>/</kbd> {tr('поиск')} <kbd>n</kbd> {tr('новый')}</footer>
           </section>
           {selected ? (
             <ProjectView

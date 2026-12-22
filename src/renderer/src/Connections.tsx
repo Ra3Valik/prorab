@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n'
 import { useEffect, useState } from 'react'
 import type { Account, AccountKind, GitSystem, Ping, Repo, Server, SshKey } from '../../shared/types'
 import { Modal } from './forms'
@@ -27,7 +28,7 @@ export function Connections({ onError, onCloned }: Props) {
   }, [])
 
   function check(alias: string, acceptNew = false) {
-    setChecks((old) => ({ ...old, [alias]: { ok: true, text: 'проверяю…' } }))
+    setChecks((old) => ({ ...old, [alias]: { ok: true, text: tr('проверяю…') } }))
     return window.prorab.checkServer(alias, acceptNew).then((r) => setChecks((old) => ({ ...old, [alias]: r })), onError)
   }
 
@@ -36,31 +37,31 @@ export function Connections({ onError, onCloned }: Props) {
   return (
     <main className="connections">
       <section className="tile wide">
-        <h2>Аккаунты git</h2>
-        {accounts.length === 0 && <p>Подключите GitHub или GitLab, чтобы выбирать репозитории из списка. Сами проекты без вас не добавятся.</p>}
+        <h2>{tr('Аккаунты git')}</h2>
+        {accounts.length === 0 && <p>{tr('Подключите GitHub или GitLab, чтобы выбирать репозитории из списка. Сами проекты без вас не добавятся.')}</p>}
         <ul className="rows">
           {accounts.map((a) => (
             <li key={a.id}>
               <div><b>{a.login}</b><span>{a.base.replace(/^https?:\/\//, '')}</span></div>
               <button className="action" onClick={() => setOpened(opened?.id === a.id ? null : a)}>
-                {opened?.id === a.id ? 'Скрыть репозитории' : 'Репозитории'}
+                {opened?.id === a.id ? tr('Скрыть репозитории') : tr('Репозитории')}
               </button>
               <button
                 className="quiet"
                 onClick={() => window.prorab.removeAccount(a.id).then(() => { setOpened(null); return loadAccounts() }).catch(onError)}
               >
-                Отключить
+                {tr('Отключить')}
               </button>
             </li>
           ))}
         </ul>
         {opened && <Repos key={opened.id} account={opened} onError={onError} onCloned={onCloned} />}
-        <button className="action" onClick={() => setForm('account')}>Подключить аккаунт</button>
+        <button className="action" onClick={() => setForm('account')}>{tr('Подключить аккаунт')}</button>
       </section>
 
       <section className="tile">
-        <h2>Серверы</h2>
-        <p>Список из <code>~/.ssh/config</code>. Проверка только входит на сервер и сразу выходит.</p>
+        <h2>{tr('Серверы')}</h2>
+        <p>{tr('Список из ~/.ssh/config. Проверка только входит на сервер и сразу выходит.')}</p>
         <ul className="rows">
           {servers.map((s) => {
             const result = checks[s.alias]
@@ -69,45 +70,45 @@ export function Connections({ onError, onCloned }: Props) {
                 <div>
                   <b>{s.alias}</b>
                   <span>{s.user && `${s.user}@`}{s.host}{s.port !== 22 && `:${s.port}`}</span>
-                  {result && <span className={result.text === 'проверяю…' ? '' : result.ok ? 'good' : 'bad'}>{result.text}</span>}
+                  {result && <span className={result.text === tr('проверяю…') ? '' : result.ok ? 'good' : 'bad'}>{result.text}</span>}
                 </div>
                 {result?.unknown && (
                   <button className="quiet" onClick={() => window.prorab.fingerprints(s.alias).then((prints) => setForm({ trust: s.alias, prints }), onError)}>
-                    Познакомиться
+                    {tr('Познакомиться')}
                   </button>
                 )}
-                <button className="action" onClick={() => void check(s.alias)}>Проверить</button>
+                <button className="action" onClick={() => void check(s.alias)}>{tr('Проверить')}</button>
               </li>
             )
           })}
         </ul>
-        <button className="action" onClick={() => setForm('server')}>Добавить сервер</button>
+        <button className="action" onClick={() => setForm('server')}>{tr('Добавить сервер')}</button>
       </section>
 
       <section className="tile">
-        <h2>SSH-ключи</h2>
-        <p>Открытую часть ключа вставляют в настройки GitHub, GitLab или на сервер. Закрытую Prorab не читает.</p>
+        <h2>{tr('SSH-ключи')}</h2>
+        <p>{tr('Открытую часть ключа вставляют в настройки GitHub, GitLab или на сервер. Закрытую Prorab не читает.')}</p>
         <ul className="rows">
           {keys.map((k) => (
             <li key={k.name}>
               <div><b>{k.name}</b><span>{k.type}{k.comment && `, ${k.comment}`}</span></div>
-              <button className="action" onClick={() => void copy(k)}>{copied === k.name ? 'Скопирован' : 'Копировать открытый'}</button>
+              <button className="action" onClick={() => void copy(k)}>{copied === k.name ? tr('Скопирован') : tr('Копировать открытый')}</button>
             </li>
           ))}
         </ul>
-        <button className="action" onClick={() => setForm('key')}>Создать ключ</button>
+        <button className="action" onClick={() => setForm('key')}>{tr('Создать ключ')}</button>
       </section>
 
       <section className="tile wide">
-        <h2>Git на этом компьютере</h2>
-        {!systems && <p>Проверяю…</p>}
+        <h2>{tr('Git на этом компьютере')}</h2>
+        {!systems && <p>{tr('Проверяю…')}</p>}
         <ul className="rows">
           {systems?.map((s) => (
             <li key={s.name}>
               <div>
                 <b>{s.name}</b>
-                {s.version ? <span>git {s.version}</span> : <span className="bad">git не найден</span>}
-                {s.version && (s.email ? <span>коммиты от {s.user || 'без имени'}, {s.email}</span> : <span className="bad">не указана почта для коммитов</span>)}
+                {s.version ? <span>git {s.version}</span> : <span className="bad">{tr('git не найден')}</span>}
+                {s.version && (s.email ? <span>{tr('коммиты от {user}, {email}', { user: s.user || tr('без имени'), email: s.email })}</span> : <span className="bad">{tr('не указана почта для коммитов')}</span>)}
               </div>
             </li>
           ))}
@@ -121,16 +122,16 @@ export function Connections({ onError, onCloned }: Props) {
       {form === 'key' && <KeyForm onClose={() => setForm(null)} onDone={(key) => { loadSsh(); void copy(key); setForm(null) }} />}
       {typeof form === 'object' && form && (
         <Modal
-          title="Первое подключение"
-          submit="Отпечаток верный, подключиться"
+          title={tr('Первое подключение')}
+          submit={tr('Отпечаток верный, подключиться')}
           onClose={() => setForm(null)}
           onSubmit={async () => {
             setForm(null)
             await check(form.trust, true)
           }}
         >
-          <p>Сверьте отпечаток {form.trust} с тем, что показывает хостинг. Если он не совпадает, подключаться нельзя.</p>
-          {form.prints.length ? form.prints.map((p) => <code key={p}>{p}</code>) : <p className="bad">Сервер не прислал отпечаток.</p>}
+          <p>{tr('Сверьте отпечаток {name} с тем, что показывает хостинг. Если он не совпадает, подключаться нельзя.', { name: form.trust })}</p>
+          {form.prints.length ? form.prints.map((p) => <code key={p}>{p}</code>) : <p className="bad">{tr('Сервер не прислал отпечаток.')}</p>}
         </Modal>
       )}
     </main>
@@ -157,23 +158,23 @@ function Repos({ account, onError, onCloned }: Props & { account: Account }) {
     }
   }
 
-  if (!repos) return <p>Загружаю репозитории…</p>
+  if (!repos) return <p>{tr('Загружаю репозитории…')}</p>
   const needle = query.trim().toLowerCase()
   const visible = repos.filter((r) => `${r.name} ${r.description}`.toLowerCase().includes(needle))
   return (
     <>
-      <input type="search" placeholder="Найти репозиторий" aria-label="Найти репозиторий" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input type="search" placeholder={tr('Найти репозиторий')} aria-label={tr('Найти репозиторий')} value={query} onChange={(e) => setQuery(e.target.value)} />
       <ul className="rows repos">
         {visible.map((r) => (
           <li key={r.name}>
             <div><b>{r.name}</b>{r.description && <span>{r.description}</span>}</div>
             <button className="action" disabled={!!cloning} onClick={() => void clone(r)}>
-              {cloning === r.name ? 'Клонирую…' : 'Клонировать'}
+              {cloning === r.name ? tr('Клонирую…') : tr('Клонировать')}
             </button>
           </li>
         ))}
       </ul>
-      {visible.length === 0 && <p>{needle ? 'Ничего не нашлось.' : 'Репозиториев нет.'}</p>}
+      {visible.length === 0 && <p>{needle ? tr('Ничего не нашлось.') : tr('Репозиториев нет.')}</p>}
     </>
   )
 }
@@ -189,8 +190,8 @@ function AccountForm(props: { onClose(): void; onDone(): Promise<void>; onError(
       : `https://${site}/-/user_settings/personal_access_tokens?name=Prorab&scopes=read_api,read_repository`
   return (
     <Modal
-      title="Подключить аккаунт"
-      submit="Подключить"
+      title={tr('Подключить аккаунт')}
+      submit={tr('Подключить')}
       onClose={props.onClose}
       onSubmit={async () => {
         await window.prorab.addAccount(kind, host, token)
@@ -198,26 +199,28 @@ function AccountForm(props: { onClose(): void; onDone(): Promise<void>; onError(
       }}
     >
       <label>
-        Сервис
+        {tr('Сервис')}
         <select value={kind} onChange={(e) => setKind(e.target.value as AccountKind)} autoFocus>
           <option value="github">GitHub</option>
           <option value="gitlab">GitLab</option>
         </select>
       </label>
       <label>
-        Адрес
+        {tr('Адрес')}
         <input value={host} placeholder={`${kind}.com`} spellCheck={false} onChange={(e) => setHost(e.target.value)} />
-        <small>Заполняйте, только если сервер свой, например git.example.com.</small>
+        <small>{tr('Заполняйте, только если сервер свой, например git.example.com.')}</small>
       </label>
       <label>
-        Токен доступа
+        {tr('Токен доступа')}
         <input type="password" value={token} required autoComplete="off" onChange={(e) => setToken(e.target.value)} />
         <small>
-          {kind === 'github' ? 'Нужно право repo.' : 'Нужны права read_api и read_repository.'} Токен шифруется и остаётся только на этом компьютере.
+          {kind === 'github'
+            ? tr('Нужно право repo. Токен шифруется и остаётся только на этом компьютере.')
+            : tr('Нужны права read_api и read_repository. Токен шифруется и остаётся только на этом компьютере.')}
         </small>
       </label>
       <button type="button" className="link from-readme" onClick={() => window.prorab.openUrl(tokenPage).catch(props.onError)}>
-        Создать токен на {site}
+        {tr('Создать токен на {site}', { site })}
       </button>
     </Modal>
   )
@@ -234,28 +237,28 @@ function ServerForm(props: { keys: SshKey[]; onClose(): void; onDone(): void }) 
   )
   return (
     <Modal
-      title="Новый сервер"
-      submit="Добавить сервер"
+      title={tr('Новый сервер')}
+      submit={tr('Добавить сервер')}
       onClose={props.onClose}
       onSubmit={async () => {
         await window.prorab.addServer(s)
         props.onDone()
       }}
     >
-      {text('alias', 'Название', 'my-vps', 'Короткое имя латиницей. Его же можно писать в терминале: ssh my-vps.')}
-      {text('host', 'Адрес', '203.0.113.10')}
-      {text('user', 'Пользователь', 'root')}
+      {text('alias', tr('Название'), 'my-vps', tr('Короткое имя латиницей. Его же можно писать в терминале: ssh my-vps.'))}
+      {text('host', tr('Адрес'), '203.0.113.10')}
+      {text('user', tr('Пользователь'), 'root')}
       <label>
-        Порт
+        {tr('Порт')}
         <input type="number" min={1} max={65535} required value={s.port || ''} onChange={(e) => setS({ ...s, port: Number(e.target.value) })} />
       </label>
       <label>
-        Ключ
+        {tr('Ключ')}
         <select value={s.key} onChange={(e) => setS({ ...s, key: e.target.value })}>
-          <option value="">По умолчанию</option>
+          <option value="">{tr('По умолчанию')}</option>
           {props.keys.map((k) => <option key={k.name}>{k.name}</option>)}
         </select>
-        <small>Сервер допишется в ~/.ssh/config, прежний файл сохранится рядом.</small>
+        <small>{tr('Сервер допишется в ~/.ssh/config, прежний файл сохранится рядом.')}</small>
       </label>
     </Modal>
   )
@@ -264,11 +267,11 @@ function ServerForm(props: { keys: SshKey[]; onClose(): void; onDone(): void }) 
 function KeyForm(props: { onClose(): void; onDone(key: SshKey): void }) {
   const [name, setName] = useState('')
   return (
-    <Modal title="Новый SSH-ключ" submit="Создать и скопировать" onClose={props.onClose} onSubmit={async () => props.onDone(await window.prorab.createKey(name))}>
+    <Modal title={tr('Новый SSH-ключ')} submit={tr('Создать и скопировать')} onClose={props.onClose} onSubmit={async () => props.onDone(await window.prorab.createKey(name))}>
       <label>
-        Имя файла
+        {tr('Имя файла')}
         <input value={name} required autoFocus placeholder="my-vps" spellCheck={false} onChange={(e) => setName(e.target.value.trim())} />
-        <small>Ключ появится в ~/.ssh без пароля, открытая часть сразу окажется в буфере обмена.</small>
+        <small>{tr('Ключ появится в ~/.ssh без пароля, открытая часть сразу окажется в буфере обмена.')}</small>
       </label>
     </Modal>
   )
