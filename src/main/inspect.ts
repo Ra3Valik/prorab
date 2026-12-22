@@ -1,6 +1,8 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Inspection } from '../shared/types'
+import { detectCommands } from './commands.ts'
+import { parseWslPath } from './runner.ts'
 
 const README = /^readme(\.(md|markdown|txt|rst))?$/i
 const MAX_BYTES = 1_000_000
@@ -60,10 +62,14 @@ const NODE_STACK: [string, string][] = [
 export async function inspect(path: string): Promise<Inspection> {
   const result: Inspection = {
     exists: false, readme: null, stack: [], tags: [], description: '', branch: null, remote: null,
+    telegram: '', envMissing: false, commands: [],
   }
   let files: string[]
+  let dirs: string[]
   try {
-    files = (await readdir(path, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name)
+    const entries = await readdir(path, { withFileTypes: true })
+    files = entries.filter((e) => e.isFile()).map((e) => e.name)
+    dirs = entries.filter((e) => !e.isFile()).map((e) => e.name)
   } catch {
     return result
   }
@@ -71,9 +77,9 @@ export async function inspect(path: string): Promise<Inspection> {
 
   const file = (name: string) => (files.includes(name) ? read(join(path, name)) : Promise.resolve(''))
   const readmeName = files.find((f) => /^readme\.(md|markdown)$/i.test(f)) ?? files.find((f) => README.test(f))
-  const [readme, pkgText, composerText, requirements, pyproject, head, config] = await Promise.all([
+  const [readme, pkgText, composerText, requirements, pyproject, envExample, head, config] = await Promise.all([
     readmeName ? read(join(path, readmeName)) : '',
-    file('package.json'), file('composer.json'), file('requirements.txt'), file('pyproject.toml'),
+    file('package.json'), file('composer.json'), file('requirements.txt'), file('pyproject.toml'), file('.env.example'),
     read(join(path, '.git', 'HEAD')), read(join(path, '.git', 'config')),
   ])
 
@@ -106,6 +112,14 @@ export async function inspect(path: string): Promise<Inspection> {
   else if (['next', 'nuxt', 'react', 'vue', 'svelte'].some((d) => d in nodeDeps) || has('index.html')) {
     result.tags.push('сайт')
   }
+
+  result.telegram =
+    readme.match(/t\.me\/(\w{2,29}bot\/\w{3,30})\b/i)?.[1] ??
+    readme.match(/(?:t\.me\/|@)(\w{2,29}bot)\b/i)?.[1] ?? envExample.match(/^\w*BOT_(?:USER)?NAME\s*=\s*["']?@?(\w{2,29}bot)\b/im)?.[1] ?? ''
+  result.envMissing = has('.env.example') && !has('.env')
+  result.commands = detectCommands({
+    files, dirs, pkg, python: result.stack.includes('Python'), windows: process.platform === 'win32' && !parseWslPath(path),
+  })
 
   const description = pkg.description || composer.description
   if (typeof description === 'string') result.description = description

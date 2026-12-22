@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Folder, Project } from '../../shared/types'
-import { normalizeUrl } from '../../shared/url'
+import { normalizeTelegram, normalizeUrl } from '../../shared/url'
 
 const TAGS = ['приложение', 'сайт', 'бот', 'api', 'библиотека']
 const COLORS = [
@@ -67,7 +67,11 @@ export function ProjectForm(props: {
     return tag ? [...new Set([...p.tags, tag])] : p.tags
   }
 
-  const urlField = (key: 'localUrl' | 'stagingUrl', label: string, placeholder: string) => (
+  const [commands, setCommands] = useState(p.commands.join('\n'))
+
+  const isBot = p.tags.includes('бот')
+
+  const urlField = (key: 'localUrl' | 'stagingUrl', label: string, placeholder: string, hint: string) => (
     <label>
       {label}
       <input
@@ -79,6 +83,7 @@ export function ProjectForm(props: {
           set({ [key]: e.target.value })
         }}
       />
+      <small>{hint}</small>
     </label>
   )
 
@@ -86,7 +91,7 @@ export function ProjectForm(props: {
     <Modal
       title={props.isNew ? 'Новый проект' : 'Изменить проект'}
       submit={props.isNew ? 'Добавить проект' : 'Сохранить'}
-      remove={props.isNew ? undefined : { label: 'Убрать из Прораба', confirm: 'Точно убрать? Файлы останутся на диске', run: props.onRemove }}
+      remove={props.isNew ? undefined : { label: 'Убрать из Prorab', confirm: 'Точно убрать? Файлы останутся на диске', run: props.onRemove }}
       onClose={props.onClose}
       onSubmit={() =>
         props.onSave({
@@ -96,37 +101,16 @@ export function ProjectForm(props: {
           tags: withNewTag(),
           localUrl: normalizeUrl(p.localUrl) ?? '',
           stagingUrl: normalizeUrl(p.stagingUrl) ?? '',
+          telegram: normalizeTelegram(p.telegram) ?? '',
+          commands: [...new Set(commands.split('\n').map((c) => c.trim()).filter(Boolean))],
+          trusted: p.trusted && p.path === props.project.path,
         })
       }
     >
       <label>Название<input value={p.name} required pattern=".*\S.*" autoFocus onChange={(e) => set({ name: e.target.value })} /></label>
       <label>Описание<input value={p.description} onChange={(e) => set({ description: e.target.value })} /></label>
-      <div className="field">
-        Папка на диске
-        <div className="path">
-          <code>{p.path}</code>
-          <button
-            type="button"
-            className="quiet"
-            onClick={() => window.prorab.pickFolder().then((path) => path && set({ path }))}
-          >
-            Выбрать другую
-          </button>
-        </div>
-      </div>
-      <div className="pair">
-        {urlField('localUrl', 'Локальный адрес', 'localhost:3000')}
-        {urlField('stagingUrl', 'Стейджинг', 'stage.example.com')}
-      </div>
-      <label>
-        Папка в Прорабе
-        <select value={p.folderId ?? ''} onChange={(e) => set({ folderId: e.target.value || null })}>
-          <option value="">Без папки</option>
-          {props.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-        </select>
-      </label>
       <div className="field" role="group" aria-label="Теги">
-        Теги
+        Что это за проект
         <div className="tags">
           {tags.map((t) => (
             <button
@@ -152,6 +136,67 @@ export function ProjectForm(props: {
           />
         </div>
       </div>
+      <div className="field">
+        Папка на диске
+        <div className="path">
+          <code>{p.path}</code>
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => window.prorab.pickFolder().then((path) => path && set({ path }))}
+          >
+            Выбрать другую
+          </button>
+        </div>
+      </div>
+      {(isBot || p.telegram) && (
+        <label>
+          Telegram
+          <input
+            value={p.telegram}
+            placeholder="@my_bot или t.me/my_bot/app"
+            spellCheck={false}
+            onChange={(e) => {
+              e.target.setCustomValidity(
+                normalizeTelegram(e.target.value) === null ? 'Нужно имя вида @my_bot или ссылка t.me/my_bot/app' : '',
+              )
+              set({ telegram: e.target.value })
+            }}
+          />
+          <small>
+            Обычный бот: @my_bot. Бот с Mini App: t.me/my_bot/app, где app это короткое имя приложения из BotFather. На странице
+            проекта появятся кнопки, которые открывают их в Telegram.
+          </small>
+        </label>
+      )}
+      {urlField(
+        'localUrl',
+        'Локальный адрес',
+        'localhost:3000',
+        isBot
+          ? 'Где отвечает сервер бота на этом компьютере. Можно не заполнять: после запуска Prorab возьмёт адрес из лога. Если бот работает без сервера (polling), оставьте пустым.'
+          : 'Где проект открывается на этом компьютере. Можно не заполнять: после запуска Prorab возьмёт адрес из лога.',
+      )}
+      {urlField(
+        'stagingUrl',
+        'Адрес на сервере',
+        isBot ? 'bot.example.com' : 'stage.example.com',
+        isBot
+          ? 'Публичный адрес, куда Telegram шлёт обновления или где лежит Mini App. По нему видно, жив ли бот на сервере.'
+          : 'Стейджинг или рабочий сайт: адрес, который открывается из интернета. По нему видно, жив ли проект.',
+      )}
+      <label>
+        Папка в Prorab
+        <select value={p.folderId ?? ''} onChange={(e) => set({ folderId: e.target.value || null })}>
+          <option value="">Без папки</option>
+          {props.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+        </select>
+      </label>
+      <label>
+        Свои команды, по одной в строке
+        <textarea rows={2} value={commands} spellCheck={false} placeholder="python -m app" onChange={(e) => setCommands(e.target.value)} />
+        <small>Только если Prorab не нашёл нужную команду сам. Первая станет кнопкой «Запустить».</small>
+      </label>
     </Modal>
   )
 }
@@ -188,6 +233,17 @@ export function FolderForm(props: {
           />
         ))}
       </fieldset>
+    </Modal>
+  )
+}
+
+export function TrustDialog(props: { project: Project; command: string; onClose(): void; onAllow(): Promise<void> }) {
+  return (
+    <Modal title="Первый запуск" submit="Разрешить и запустить" onClose={props.onClose} onSubmit={props.onAllow}>
+      <p>
+        Prorab выполнит <code>{props.command}</code> в папке <code>{props.project.path}</code> с вашими правами. Разрешайте,
+        только если доверяете коду. Для этого проекта вопрос больше не появится.
+      </p>
     </Modal>
   )
 }

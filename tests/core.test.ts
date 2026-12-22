@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { inspect, isThin, originUrl } from '../src/main/inspect.ts'
+import { detectCommands } from '../src/main/commands.ts'
+import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
 import { emptyStore, loadStore, saveStore } from '../src/main/store.ts'
-import { normalizeUrl } from '../src/shared/url.ts'
+import { normalizeTelegram, normalizeUrl } from '../src/shared/url.ts'
 
 const temp = () => mkdtempSync(join(tmpdir(), 'prorab-'))
 const origin = (url: string) => originUrl(`[core]\n\tbare = false\n[remote "origin"]\n\turl = ${url}\n\tfetch = x\n`)
@@ -57,4 +59,78 @@ test('хранилище: запись, чтение, повреждённый �
   writeFileSync(file, '{оборвано')
   assert.ok(loadStore(file).backup)
   assert.ok(readdirSync(dir).some((f) => f.includes('.broken-')))
+})
+
+test('старый файл данных без новых полей читается', () => {
+  const file = join(temp(), 'prorab.json')
+  const old = { id: '1', name: 'a', description: '', path: 'C:\\a', folderId: null, tags: [], localUrl: '', stagingUrl: '' }
+  writeFileSync(file, JSON.stringify({ version: 1, folders: [], projects: [old] }))
+  const { store, backup } = loadStore(file)
+  assert.equal(backup, undefined)
+  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false })
+})
+
+test('username бота', async () => {
+  assert.equal(normalizeTelegram('https://t.me/demo_bot?start=1'), 'demo_bot')
+  assert.equal(normalizeTelegram('@demo_bot'), 'demo_bot')
+  assert.equal(normalizeTelegram('t.me/demo_bot/app?startapp=1'), 'demo_bot/app')
+  assert.equal(normalizeTelegram('demo_bot/app/x'), null)
+  assert.equal(normalizeTelegram(''), '')
+  assert.equal(normalizeTelegram('не бот'), null)
+  const dir = temp()
+  writeFileSync(join(dir, '.env.example'), 'BOT_TOKEN=\nBOT_USERNAME=demo_bot\n')
+  const found = await inspect(dir)
+  assert.equal(found.telegram, 'demo_bot')
+  assert.equal(found.envMissing, true)
+  writeFileSync(join(dir, 'README.md'), 'Бот @demo_bot, списки: `t.me/demo_bot/app?startapp=l_1`')
+  assert.equal((await inspect(dir)).telegram, 'demo_bot/app')
+})
+
+test('команды проекта', () => {
+  const pkg = { scripts: { build: 'x', test: 'x', dev: 'x', postinstall: 'x', 'a & del': 'x' } }
+  const list = detectCommands({ files: ['package.json', 'pnpm-lock.yaml', 'compose.dev.yaml'], dirs: [], pkg, python: false, windows: true })
+  assert.deepEqual(list.map((c) => c.command), [
+    'pnpm install', 'pnpm run dev', 'pnpm run test', 'pnpm run build', 'docker compose -f compose.dev.yaml up',
+  ])
+  const py = detectCommands({ files: ['bot.py'], dirs: ['.venv', 'tests'], pkg: {}, python: true, windows: true })
+  assert.deepEqual(py.map((c) => c.command), ['.venv\\Scripts\\python bot.py', '.venv\\Scripts\\python -m pytest'])
+})
+
+test('пути WSL', () => {
+  assert.deepEqual(parseWslPath('\\\\wsl.localhost\\Ubuntu\\home\\me'), { distro: 'Ubuntu', path: '/home/me' })
+  assert.deepEqual(parseWslPath('\\\\wsl$\\Debian'), { distro: 'Debian', path: '/' })
+  assert.equal(parseWslPath('C:\\a'), null)
+})
+
+test('запуск, код выхода и остановка вместе с дочерними процессами', async () => {
+  const dir = temp()
+  writeFileSync(join(dir, 'ok.js'), 'console.log("\\x1b[32mготово\\x1b[0m http://localhost:4321/x"); process.exit(3)')
+  writeFileSync(join(dir, 'child.js'), 'console.log("pid=" + process.pid); setInterval(() => {}, 1000)')
+  writeFileSync(join(dir, 'long.js'), 'require("child_process").spawn(process.execPath, ["child.js"], { stdio: "inherit" })')
+  let changed = () => {}
+  const runner = createRunner(() => changed())
+  const until = (check: () => boolean) =>
+    new Promise<void>((resolve) => (changed = () => check() && resolve(), changed()))
+  const find = (command: string) => runner.list().find((r) => r.command === command)
+
+  runner.start('p', dir, 'node ok.js')
+  await until(() => find('node ok.js')?.running === false)
+  const done = find('node ok.js')!
+  assert.equal(done.code, 3)
+  assert.match(done.log, /^готово/m)
+  assert.equal(done.url, 'http://localhost:4321/x')
+
+  runner.start('p', dir, 'node long.js')
+  await until(() => /pid=\d+/.test(find('node long.js')?.log ?? ''))
+  const pid = Number(find('node long.js')!.log.match(/pid=(\d+)/)![1])
+  runner.stopAll()
+  await until(() => find('node long.js')?.running === false)
+  assert.equal(find('node long.js')!.stopped, true)
+  assert.throws(() => process.kill(pid, 0))
+})
+
+test('адрес из лога', () => {
+  assert.equal(findUrl('  Local:   http://localhost:5173/\n'), 'http://localhost:5173/')
+  assert.equal(findUrl('app listening on :::3000\n'), 'http://localhost:3000')
+  assert.equal(findUrl('build finished in 1200 ms'), null)
 })

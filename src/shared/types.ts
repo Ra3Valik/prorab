@@ -9,9 +9,29 @@ export type Project = {
   tags: string[]
   localUrl: string
   stagingUrl: string
+  /** Бот в Telegram без @, для Mini App с коротким именем: my_bot или my_bot/app */
+  telegram: string
+  /** Свои команды в дополнение к найденным */
+  commands: string[]
+  /** Пользователь разрешил запускать команды из этой папки */
+  trusted: boolean
 }
 
 export type Store = { version: 1; folders: Folder[]; projects: Project[] }
+
+export type Command = { kind: 'setup' | 'start' | 'test' | 'other'; command: string }
+
+export type Run = {
+  projectId: string
+  command: string
+  running: boolean
+  stopped: boolean
+  code: number | null
+  log: string
+  url: string | null
+}
+
+export type Ping = { ok: boolean; text: string }
 
 export type Inspection = {
   exists: boolean
@@ -21,6 +41,9 @@ export type Inspection = {
   description: string
   branch: string | null
   remote: string | null
+  telegram: string
+  envMissing: boolean
+  commands: Command[]
 }
 
 export type Api = {
@@ -31,4 +54,11 @@ export type Api = {
   writeReadme(projectId: string, text: string): Promise<void>
   openFolder(projectId: string): Promise<void>
   openUrl(url: string): Promise<void>
+  ping(url: string): Promise<Ping>
+  runs(): Promise<Run[]>
+  start(projectId: string, command: string): Promise<void>
+  stop(projectId: string, command: string): Promise<void>
+  windowAction(action: 'minimize' | 'maximize' | 'close'): Promise<void>
 }
+
+export type Bridge = Api & { onRun(callback: (run: Run) => void): () => void }

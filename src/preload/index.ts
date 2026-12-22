@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Api } from '../shared/types'
+import type { Bridge, Run } from '../shared/types'
 
-const api: Api = {
+const api: Bridge = {
   load: () => ipcRenderer.invoke('load'),
   save: (store) => ipcRenderer.invoke('save', store),
   pickFolder: () => ipcRenderer.invoke('pickFolder'),
@@ -9,5 +9,15 @@ const api: Api = {
   writeReadme: (projectId, text) => ipcRenderer.invoke('writeReadme', projectId, text),
   openFolder: (projectId) => ipcRenderer.invoke('openFolder', projectId),
   openUrl: (url) => ipcRenderer.invoke('openUrl', url),
+  ping: (url) => ipcRenderer.invoke('ping', url),
+  runs: () => ipcRenderer.invoke('runs'),
+  start: (projectId, command) => ipcRenderer.invoke('start', projectId, command),
+  stop: (projectId, command) => ipcRenderer.invoke('stop', projectId, command),
+  windowAction: (action) => ipcRenderer.invoke('windowAction', action),
+  onRun(callback) {
+    const listener = (_event: unknown, run: Run) => callback(run)
+    ipcRenderer.on('run', listener)
+    return () => ipcRenderer.off('run', listener)
+  },
 }
 contextBridge.exposeInMainWorld('prorab', api)

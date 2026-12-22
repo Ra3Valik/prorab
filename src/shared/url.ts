@@ -8,3 +8,11 @@ export function normalizeUrl(input: string): string | null {
   const url = new URL(full)
   return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
 }
+
+/** @name, t.me/name или t.me/name/app → name или name/app. Пустая строка остаётся пустой, негодное имя даёт null. */
+export function normalizeTelegram(input: string): string | null {
+  const value = input.trim()
+  if (!value) return ''
+  const name = value.replace(/^(https?:\/\/)?(t\.me|telegram\.me)\//i, '').replace(/^@/, '').replace(/[?#].*$/, '').replace(/\/$/, '')
+  return /^[a-z]\w{3,31}(\/\w{3,30})?$/i.test(name) ? name : null
+}

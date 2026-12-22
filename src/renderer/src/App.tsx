@@ -1,9 +1,38 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Folder, Project, Store } from '../../shared/types'
-import { FolderForm, ProjectForm } from './forms'
+import type { Folder, Project, Run, Store } from '../../shared/types'
+import { FolderForm, ProjectForm, TrustDialog } from './forms'
 import { ProjectView } from './ProjectView'
 
-type Dialog = { kind: 'project'; project: Project; isNew: boolean } | { kind: 'folder'; folder: Folder; isNew: boolean }
+type Dialog = { kind: 'project'; project: Project; isNew: boolean } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string }
+
+const isMac = navigator.userAgent.includes('Macintosh')
+
+function WindowButtons() {
+  const isFull = () => outerWidth >= screen.availWidth && outerHeight >= screen.availHeight
+  const [full, setFull] = useState(isFull)
+  useEffect(() => {
+    const onResize = () => setFull(isFull())
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  if (isMac) return null
+  const button = (action: 'minimize' | 'maximize' | 'close', label: string, path: string) => (
+    <button className={action} aria-label={label} title={label} onClick={() => window.prorab.windowAction(action)}>
+      <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <path d={path} />
+      </svg>
+    </button>
+  )
+  return (
+    <div className="window-buttons">
+      {button('minimize', 'Свернуть', 'M1 6h10')}
+      {full
+        ? button('maximize', 'Вернуть размер', 'M1 4h7v7H1zM4 4V1h7v7H8')
+        : button('maximize', 'Развернуть', 'M1.5 1.5h9v9h-9z')}
+      {button('close', 'Закрыть', 'M1.5 1.5l9 9M10.5 1.5l-9 9')}
+    </div>
+  )
+}
 
 const errorText = (e: unknown) =>
   (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '\w+': (Error: )?/, '')
@@ -16,12 +45,17 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
+  const [runs, setRuns] = useState<Run[]>([])
   const search = useRef<HTMLInputElement>(null)
 
   const fail = (e: unknown) => setError(errorText(e))
 
   useEffect(() => {
     window.prorab.load().then(setStore, fail)
+    window.prorab.runs().then(setRuns, fail)
+    return window.prorab.onRun((run) =>
+      setRuns((old) => [...old.filter((r) => r.projectId !== run.projectId || r.command !== run.command), run]),
+    )
   }, [])
 
   const projects = store?.projects ?? []
@@ -39,6 +73,11 @@ export function App() {
   async function save(next: Store) {
     await window.prorab.save(next)
     setStore(next)
+  }
+
+  function start(project: Project, command: string) {
+    if (!project.trusted) return setDialog({ kind: 'trust', project, command })
+    window.prorab.start(project.id, command).catch(fail)
   }
 
   async function addProject() {
@@ -60,6 +99,9 @@ export function App() {
         tags: found.tags,
         localUrl: '',
         stagingUrl: '',
+        telegram: found.telegram,
+        commands: [],
+        trusted: false,
       }
       setDialog({ kind: 'project', project, isNew: true })
     } catch (e) {
@@ -111,7 +153,14 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  if (!store) return <p className="boot">{error || 'Читаю список проектов…'}</p>
+  if (!store) {
+    return (
+      <div className="desktop">
+        <header className="bar"><nav /><WindowButtons /></header>
+        <p className="boot">{error || 'Читаю список проектов…'}</p>
+      </div>
+    )
+  }
 
   const folder = folders.find((f) => f.id === folderId)
 
@@ -146,6 +195,7 @@ export function App() {
           Новая папка
         </button>
         <button className="primary" onClick={addProject}>Добавить проект</button>
+        <WindowButtons />
       </header>
 
       {error && (
@@ -157,7 +207,7 @@ export function App() {
       {projects.length === 0 ? (
         <main className="tile welcome">
           <h1>Пока пусто</h1>
-          <p>Укажите папку проекта на диске. Прораб определит стек, найдёт README и git, а в самой папке ничего не изменит.</p>
+          <p>Укажите папку проекта на диске. Prorab определит стек, найдёт README и git, а в самой папке ничего не изменит.</p>
           <p>Проекты из WSL лежат в <code>\\wsl.localhost</code>, их можно добавить так же.</p>
           <button className="primary" onClick={addProject}>Добавить проект</button>
         </main>
@@ -190,6 +240,7 @@ export function App() {
                     style={{ '--c': folders.find((f) => f.id === p.folderId)?.color } as React.CSSProperties}
                   >
                     <b>{p.name}</b>
+                    {runs.some((r) => r.projectId === p.id && r.running) && <em>запущен</em>}
                     <span>{p.description || p.path}</span>
                   </button>
                 </li>
@@ -207,8 +258,10 @@ export function App() {
               key={selected.id + selected.path}
               project={selected}
               folder={folders.find((f) => f.id === selected.folderId)}
-              onEdit={() => setDialog({ kind: 'project', project: selected, isNew: false })}
+              onEdit={(telegram) => setDialog({ kind: 'project', project: { ...selected, telegram }, isNew: false })}
               onError={fail}
+              runs={runs.filter((r) => r.projectId === selected.id)}
+              onStart={(command) => start(selected, command)}
             />
           ) : (
             <div />
@@ -228,8 +281,21 @@ export function App() {
             setDialog(null)
           }}
           onRemove={async () => {
+            for (const r of runs) if (r.projectId === dialog.project.id && r.running) await window.prorab.stop(r.projectId, r.command)
             await save({ ...store, projects: projects.filter((p) => p.id !== dialog.project.id) })
             setDialog(null)
+          }}
+        />
+      )}
+      {dialog?.kind === 'trust' && (
+        <TrustDialog
+          {...dialog}
+          onClose={() => setDialog(null)}
+          onAllow={async () => {
+            const project = { ...dialog.project, trusted: true }
+            await save({ ...store, projects: projects.map((p) => (p.id === project.id ? project : p)) })
+            setDialog(null)
+            start(project, dialog.command)
           }}
         />
       )}

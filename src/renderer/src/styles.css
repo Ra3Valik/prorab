@@ -36,8 +36,13 @@ a:hover, .link:hover { text-decoration: underline; }
 
 .desktop { height: 100%; display: flex; flex-direction: column; gap: 14px; padding-bottom: 10px; }
 
-.bar { display: flex; align-items: stretch; background: #191c1f; flex: none; }
-.bar nav { display: flex; flex: 1; overflow-x: auto; scrollbar-width: none; }
+.bar { -webkit-app-region: drag; display: flex; align-items: stretch; background: #191c1f; flex: none; }
+.bar nav { display: flex; flex: 1; overflow-x: auto; scrollbar-width: none; margin-right: 24px; }
+.bar button { -webkit-app-region: no-drag; }
+.window-buttons { display: flex; margin-left: 6px; }
+.window-buttons button { width: 44px; padding: 0; display: grid; place-items: center; color: var(--dim); }
+.window-buttons button:hover { background: var(--arch); color: #06141d; }
+.window-buttons .close:hover { background: #e05561; color: #1d0a0c; }
 .bar button { padding: 9px 14px; white-space: nowrap; flex: none; }
 .bar button:focus-visible { outline-offset: -3px; }
 .bar nav button { color: var(--dim); }
@@ -59,7 +64,8 @@ a:hover, .link:hover { text-decoration: underline; }
 .tile:focus-within > h2 { color: var(--arch-light); }
 
 .tiles { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(250px, 28vw, 360px) 1fr; gap: 10px; padding: 0 10px; }
-.stack { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 18px; }
+/* Отступ сверху возвращает место заголовку на рамке, который иначе обрежет прокрутка */
+.stack { min-height: 0; display: grid; grid-template-rows: auto minmax(290px, 1fr); gap: 18px; overflow-y: auto; margin-top: -14px; padding-top: 14px; }
 
 .list { display: flex; flex-direction: column; padding-top: 14px; min-height: 0; }
 .list > input[type='search'] { width: auto; margin: 0 12px; }
@@ -70,6 +76,8 @@ a:hover, .link:hover { text-decoration: underline; }
 .list li b, .list li span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list li b { font-weight: 600; color: color-mix(in srgb, var(--c, var(--ink)) 72%, white); }
 .list li span { color: var(--dim); font-size: 12.5px; }
+.list li button { position: relative; }
+.list li em { position: absolute; top: 7px; right: 12px; font-style: normal; font-size: 12px; background: #a3d483; color: #14200c; padding: 1px 6px; }
 .list li button:hover { background: #ffffff0d; }
 .list li [aria-current='true'], .list li [aria-current='true']:hover { background: var(--arch); }
 .list li [aria-current='true'] :is(b, span) { color: #06141d; }
@@ -94,10 +102,34 @@ input::placeholder { color: #8d979f; }
 .fetch dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin-top: 10px; }
 .fetch dt { color: color-mix(in srgb, var(--c, var(--arch)) 72%, white); font-weight: 600; }
 .fetch dd { overflow-wrap: anywhere; }
+.good { color: #a3d483; }
+.dim { color: var(--dim); }
+.fetch .warn { color: #f0c674; margin-top: 10px; }
+.actions-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.action { background: #46505a; }
+.action:hover { background: #55616c; }
 .edit { position: absolute; top: 12px; right: 12px; }
 @media (max-width: 1020px) { .fetch pre { display: none; } }
 
 .readme { display: flex; flex-direction: column; min-height: 0; }
+.tabs { display: flex; gap: 2px; }
+.tabs button { padding: 0 6px; color: var(--dim); font-weight: 600; }
+.tabs button:hover { color: var(--ink); }
+.tabs [aria-pressed='true'] { background: var(--arch); color: #06141d; }
+.tabs [aria-pressed='true']:hover { color: #06141d; }
+.runner { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(230px, 34%) 1fr; }
+.commands { overflow-y: auto; padding: 18px 0 12px; border-right: 1px solid #434a51; }
+.commands h3 { margin: 0; padding: 2px 14px; font-size: 12.5px; font-weight: 500; color: var(--dim); }
+.commands section { margin-bottom: 12px; }
+.command { display: flex; align-items: center; padding: 3px 12px 3px 4px; }
+.command[aria-current='true'] { background: #3a4148; }
+.command .name { flex: 1; text-align: left; overflow-wrap: anywhere; opacity: 1; padding: 3px 10px; }
+.command small { display: block; font-size: 12px; color: var(--dim); }
+.command .action { flex: none; padding: 3px 9px; }
+.output { display: flex; flex-direction: column; min-height: 0; padding: 18px 0 0; }
+.output p { padding: 0 14px 8px; color: var(--dim); }
+.output b { color: var(--ink); }
+.log { flex: 1; overflow: auto; margin: 0; padding: 10px 14px; background: #1f2326; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .scroll { flex: 1; overflow-y: auto; padding: 22px 24px; }
 .scroll:focus-visible { outline: none; }
 .offer { display: flex; align-items: center; gap: 20px; justify-content: space-between; padding: 12px 14px; margin-bottom: 20px; background: #3a4148; }
@@ -133,9 +165,9 @@ dialog::backdrop { background: #101214b8; }
 dialog.tile > h2 { background: var(--tile); }
 form { display: grid; gap: 14px; }
 form label, .field { display: grid; gap: 4px; color: var(--dim); }
-form :is(input, select, code), .field button { color: var(--ink); }
+form :is(input, select, textarea, code), .field button { color: var(--ink); }
 .field .tags [aria-pressed='true'] { color: #06141d; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+form small { font: 13px/1.45 var(--prose); color: var(--dim); }
 .path { display: flex; align-items: center; gap: 10px; }
 .path code { flex: 1; font: inherit; overflow-wrap: anywhere; }
 .path button { flex: none; }
@@ -143,3 +175,8 @@ form :is(input, select, code), .field button { color: var(--ink); }
 .colors legend { color: var(--dim); padding: 0; margin-bottom: 6px; }
 .colors input { appearance: none; width: 34px; height: 34px; margin: 0; background: var(--c); cursor: pointer; }
 .colors input:checked { box-shadow: 0 0 0 3px var(--tile), 0 0 0 5px var(--ink); }
+dialog p { color: var(--ink); font: 15px/1.6 var(--prose); }
+dialog { max-height: 94vh; }
+dialog form { max-height: calc(94vh - 60px); overflow-y: auto; padding: 2px; }
+textarea { resize: vertical; }
+form .actions { position: sticky; bottom: -2px; margin: 0; padding: 10px 0 2px; background: var(--tile); }

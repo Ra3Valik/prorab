@@ -2,59 +2,62 @@
 
 <img src="build/icon.png" width="112" alt="">
 
-# Прораб
+# Prorab
 
-**Все ваши проекты на одной площадке: где лежат, как запускаются и что с ними происходит.**
+**A desktop dashboard for all your projects: where they live, how to run them, and whether they are up.**
 
 [![CI](https://github.com/Ra3Valik/prorab/actions/workflows/ci.yml/badge.svg)](https://github.com/Ra3Valik/prorab/actions/workflows/ci.yml)
-[![Релиз](https://img.shields.io/github/v/release/Ra3Valik/prorab?label=релиз&color=1793D1)](https://github.com/Ra3Valik/prorab/releases)
-![Платформа](https://img.shields.io/badge/платформа-Windows-333333)
+[![Release](https://img.shields.io/github/v/release/Ra3Valik/prorab?color=1793D1)](https://github.com/Ra3Valik/prorab/releases)
+![Platform](https://img.shields.io/badge/platform-Windows-333333)
+[![License](https://img.shields.io/badge/license-MIT-333333)](LICENSE)
 
-[Возможности](#возможности) • [Установка](#установка) • [Разработка](#разработка) • [План](#план) • [Безопасность](#безопасность)
+[Features](#features) • [Installation](#installation) • [Development](#development) • [Roadmap](#roadmap) • [Security](#security)
 
 </div>
 
-![Страница проекта в Прорабе](docs/project.png)
+![Prorab running a project](docs/project.png)
 
-## Зачем
+## Why
 
-Когда проектов становится больше пяти, часть из них живёт в Windows, часть в WSL, часть на серверах, а как запускается каждый, приходится вспоминать. Прораб собирает их в одном окне. Проекты добавляете вы сами: приложение ничего не сканирует и не подтягивает без спроса.
+Once you have more than a handful of projects, some live in Windows, some in WSL and some on a server, and each one starts differently. Prorab keeps them in one window. It never scans your disk: you decide which projects to add.
 
-## Возможности
+*Prorab* (прораб) is Russian for a construction site foreman.
 
-Сейчас готов первый этап. Остальное описано в [плане](#план).
+## Features
 
-- **Папки.** «Рабочие» и «Личные» есть сразу, свои можно создавать, переименовывать и красить.
-- **Теги.** Приложение, сайт, бот, API, библиотека или любой свой. Работают как фильтр.
-- **Паспорт проекта.** Локальный адрес, стейджинг, папка на диске, ветка и репозиторий.
-- **README на странице проекта.** Если его нет или он слишком короткий, Прораб предложит заготовку. Файл запишется только после того, как вы её проверите и сохраните.
-- **Определение стека.** Node.js, PHP, Python, Go, Rust, Docker и популярные фреймворки.
-- **Поиск** по названию, описанию, пути и тегам.
-- **Интерфейс в духе Arch Linux.** Папки работают как рабочие столы, экран разбит на тайлы, карточка проекта похожа на вывод fastfetch.
+- **Run and stop.** Commands are detected from `package.json`, Composer, Artisan, Django, Python entry points, Go, Cargo and Docker Compose. You can add your own.
+- **Live output.** Every command has its own log, exit status and a link to the local server once it is listening.
+- **Tests** in one click.
+- **WSL.** Projects under `\\wsl.localhost` run inside their own distribution.
+- **Address checks.** See whether the project responds locally and on its server, and how fast. The local address is taken from the log.
+- **Telegram bots and Mini Apps.** Links are picked up from the README or `.env.example`, so you can open the bot or its Mini App straight from the project.
+- **README viewer.** If a README is missing or very short, Prorab offers a draft. Nothing is written until you save it.
+- **Setup hints** when dependencies are not installed or `.env` is missing.
+- **Folders, tags and search** to keep everything organised.
 
-![Прораб предлагает дополнить короткий README](docs/list.png)
+The interface is inspired by Arch Linux tiling setups: folders act as workspaces, panels are tiles, and the project card resembles fastfetch. It is currently available in Russian only.
 
-### Клавиши
+![Prorab offering to extend a short README](docs/list.png)
 
-| Клавиша | Действие |
+### Keyboard shortcuts
+
+| Key | Action |
 |---|---|
-| `j` / `k` или стрелки | Следующий и предыдущий проект |
-| `/` | Поиск, `Esc` очищает его |
-| `n` | Добавить проект |
-| `Alt+1` | Все проекты |
-| `Alt+2` … `Alt+9` | Папки по порядку |
+| `j` / `k` or arrows | Next or previous project |
+| `/` | Search, `Esc` clears it |
+| `n` | Add a project |
+| `Alt+1` | All projects |
+| `Alt+2` … `Alt+9` | Folders, in order |
 
-Клавиши работают и в русской раскладке.
+## Installation
 
-## Установка
+Download `Prorab-Setup-<version>.exe` from [Releases](https://github.com/Ra3Valik/prorab/releases) and run it.
 
-Готовые сборки появляются в разделе [Releases](https://github.com/Ra3Valik/prorab/releases). Скачайте `Prorab-Setup-<версия>.exe` и запустите.
+The installer is not code-signed yet, so Windows SmartScreen may show a warning.
 
-Установщик пока не подписан, поэтому Windows SmartScreen может показать предупреждение. Если релизов ещё нет, соберите приложение из исходников.
+## Development
 
-## Разработка
-
-Нужны [Node.js](https://nodejs.org) 24 и [pnpm](https://pnpm.io) 10.
+You need [Node.js](https://nodejs.org) 24 and [pnpm](https://pnpm.io) 10.
 
 ```bash
 git clone https://github.com/Ra3Valik/prorab.git
@@ -63,53 +66,59 @@ pnpm install
 pnpm dev
 ```
 
-| Команда | Что делает |
+| Command | What it does |
 |---|---|
-| `pnpm dev` | Запускает приложение с горячей перезагрузкой |
-| `pnpm check` | Проверяет типы и запускает тесты |
-| `pnpm build` | Собирает код в `out/` |
-| `pnpm dist` | Собирает установщик в `dist/` |
+| `pnpm dev` | Starts the app with hot reload |
+| `pnpm check` | Type-checks and runs the tests |
+| `pnpm build` | Builds the code into `out/` |
+| `pnpm dist` | Builds the installer into `dist/` |
 
-### Устройство
+### Project layout
 
 ```text
-src/main       окно, файловая система, хранилище
-src/preload    мост между окном и системной частью
-src/renderer   интерфейс на React
-src/shared     общие типы и функции
-tests          тесты на node:test
+src/main       window, file system, storage, process runner
+src/preload    bridge between the window and the main process
+src/renderer   React interface
+src/shared     shared types and helpers
+tests          node:test suite
 ```
 
-Данные лежат в `prorab.json` в папке данных приложения (в Windows это `%APPDATA%\prorab`).
+Your data is stored in `prorab.json` inside the app data folder (`%APPDATA%\prorab` on Windows).
 
-### Релизы
+### Releases
 
-Релиз собирается в GitHub Actions по тегу. Версия в `package.json` и тег должны совпадать, это проверяется перед сборкой.
+GitHub Actions builds a release for every version tag. The tag must match the version in `package.json`.
 
 ```bash
 pnpm version minor
 git push --follow-tags
 ```
 
-## План
+## Roadmap
 
-- [x] **1. Каркас:** папки, теги, паспорт проекта, README
-- [ ] **2. Запуск:** старт и остановка, логи, ссылка, ping, тесты, WSL, зависимости вроде Docker и OSPanel
-- [ ] **3. Git и SSH:** несколько аккаунтов GitHub и GitLab, GitLab на своём домене, проверка git в Windows и WSL, SSH-ключи, серверы
-- [ ] **4. Локальный пайплайн:** прогон GitHub Actions и GitLab CI на своём компьютере
-- [ ] **5. Аккаунт:** синхронизация между устройствами и установка проекта из облака
-- [ ] **6. Задачи и группы:** сроки, прогресс, общий список, совместный запуск микросервисов
-- [ ] **7. Нейронка:** идеи, анализ и README через Claude Code CLI или Claude API
-- [ ] **8. Стейджинги:** создание на своих серверах
-- [ ] **9. Публикация:** автообновление, macOS и Linux
+- [x] **Workspace:** folders, tags, project card, README
+- [x] **Running:** start and stop, logs, tests, address checks, WSL
+- [ ] **Dependencies:** start Docker Desktop, OSPanel and other tools a project needs
+- [ ] **Git and SSH:** multiple GitHub and GitLab accounts, self-hosted GitLab, SSH keys, servers
+- [ ] **Local pipelines:** run GitHub Actions and GitLab CI on your own machine
+- [ ] **Account:** sync between devices, install a project from the cloud
+- [ ] **Tasks and groups:** due dates, progress, running related services together
+- [ ] **Project ideas:** start with just a description, key features and tasks, no folder needed. When it is time to build, connect git, create the repository and deploy staging right from the idea
+- [ ] **AI:** ideas, project analysis and README drafts via Claude Code CLI or the Claude API
+- [ ] **Staging:** create staging environments on your own servers
+- [ ] **Distribution:** auto-updates, macOS and Linux builds
+- [ ] **Asana** integration
 
-Позже: интеграция с Asana.
+## Security
 
-## Безопасность
+- Commands run with your user's permissions, so Prorab asks for confirmation before the first run in each project.
+- The interface is sandboxed and can only call a fixed set of actions.
+- HTML inside a README is not rendered.
+- Credentials embedded in a git remote URL are never shown, and `.env` files are never read.
+- A corrupted data file is kept as a copy instead of being overwritten.
 
-- Окно приложения изолировано от системы: доступны только заранее описанные действия.
-- HTML внутри README не выполняется.
-- Если в адресе git-репозитория записан токен, он не попадает в интерфейс.
-- Повреждённый файл данных не перезаписывается, а сохраняется рядом как копия.
+Found a vulnerability? Please report it through [Security Advisories](https://github.com/Ra3Valik/prorab/security/advisories/new) rather than a public issue.
 
-Нашли уязвимость? Напишите через [Security Advisories](https://github.com/Ra3Valik/prorab/security/advisories/new), а не в открытые Issues.
+## License
+
+[MIT](LICENSE)

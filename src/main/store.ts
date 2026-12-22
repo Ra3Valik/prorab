@@ -24,7 +24,10 @@ export function assertStore(v: unknown): asserts v is Store {
     Array.isArray(v.projects) &&
     v.projects.every(
       (p) =>
-        hasStrings(p, ['id', 'name', 'description', 'path', 'localUrl', 'stagingUrl']) &&
+        hasStrings(p, ['id', 'name', 'description', 'path', 'localUrl', 'stagingUrl', 'telegram']) &&
+        typeof p.trusted === 'boolean' &&
+        Array.isArray(p.commands) &&
+        p.commands.every((c) => typeof c === 'string') &&
         (p.folderId === null || typeof p.folderId === 'string') &&
         Array.isArray(p.tags) &&
         p.tags.every((t) => typeof t === 'string'),
@@ -37,7 +40,9 @@ export function loadStore(file: string): { store: Store; backup?: string } {
   if (!existsSync(file)) return { store: emptyStore() }
   const raw = readFileSync(file, 'utf8')
   try {
-    const store: unknown = JSON.parse(raw)
+    const store = JSON.parse(raw)
+    // Поля, которых не было в первых сборках
+    store.projects = store.projects.map((p: object) => ({ telegram: '', commands: [], trusted: false, ...p }))
     assertStore(store)
     return { store }
   } catch {

@@ -1,15 +1,20 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, shell } from 'electron'
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Api, Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { inspect } from './inspect'
+import { createRunner } from './runner'
 import { loadStore, saveStore } from './store'
 
 if (!app.requestSingleInstanceLock()) app.quit()
 
 let window: BrowserWindow | null = null
 const storeFile = () => join(app.getPath('userData'), 'prorab.json')
+
+const runner = createRunner((run) => {
+  if (window && !window.isDestroyed()) window.webContents.send('run', run)
+})
 
 function findProject(id: unknown): Project {
   const project = loadStore(storeFile()).store.projects.find((p) => p.id === id)
@@ -27,7 +32,7 @@ const api: Api = {
   async load() {
     const { store, backup } = loadStore(storeFile())
     if (backup) {
-      dialog.showErrorBox('Файл с проектами повреждён', `Прораб начал с пустого списка. Старый файл сохранён:\n${backup}`)
+      dialog.showErrorBox('Файл с проектами повреждён', `Prorab начал с пустого списка. Старый файл сохранён:\n${backup}`)
     }
     return store
   },
@@ -53,6 +58,38 @@ const api: Api = {
   async openUrl(url) {
     await openUrl(url)
   },
+  async ping(url) {
+    const safe = normalizeUrl(url)
+    if (!safe) return { ok: false, text: 'неверный адрес' }
+    const started = Date.now()
+    try {
+      const response = await net.fetch(safe, { signal: AbortSignal.timeout(8000), credentials: 'omit', cache: 'no-store' })
+      void response.body?.cancel()
+      const ok = response.status < 500
+      return { ok, text: ok ? `отвечает, ${response.status}, ${Date.now() - started} мс` : `ошибка сервера, ${response.status}` }
+    } catch {
+      return { ok: false, text: 'не отвечает' }
+    }
+  },
+  async runs() {
+    return runner.list()
+  },
+  async start(projectId, command) {
+    const project = findProject(projectId)
+    if (!project.trusted) throw new Error('Сначала разрешите запуск команд для этого проекта')
+    const known = [...project.commands, ...(await inspect(project.path)).commands.map((c) => c.command)]
+    if (!known.includes(command)) throw new Error('Такой команды в проекте больше нет')
+    runner.start(project.id, project.path, command)
+  },
+  async stop(projectId, command) {
+    runner.stop(projectId, command)
+  },
+  async windowAction(action) {
+    if (action === 'minimize') window?.minimize()
+    else if (action === 'close') window?.close()
+    else if (window?.isMaximized()) window.unmaximize()
+    else window?.maximize()
+  },
 }
 
 function createWindow() {
@@ -62,8 +99,10 @@ function createWindow() {
     minWidth: 760,
     minHeight: 520,
     show: false,
-    autoHideMenuBar: true,
-    title: 'Прораб',
+    // Шапку рисует сам интерфейс. На macOS остаётся системная.
+    frame: process.platform === 'darwin',
+    backgroundColor: '#23272b',
+    title: 'Prorab',
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true },
   })
   window.once('ready-to-show', () => window?.show())
@@ -81,6 +120,8 @@ app.on('second-instance', () => {
 })
 app.on('activate', () => window ?? createWindow())
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
+
+app.on('before-quit', () => runner.stopAll())
 
 app.whenReady().then(() => {
   for (const [name, handler] of Object.entries(api)) {

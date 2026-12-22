@@ -2,7 +2,8 @@
   "name": "prorab",
   "version": "0.1.0",
   "private": true,
-  "description": "Панель управления своими проектами: папки, запуск, адреса и README в одном окне",
+  "license": "MIT",
+  "description": "Desktop dashboard for your own projects: folders, one-click run, logs, addresses and README in one window",
   "author": "Ra3Valik",
   "repository": "github:Ra3Valik/prorab",
   "main": "out/main/index.js",
@@ -24,7 +25,7 @@
     ]
   },
   "build": {
-    "productName": "Прораб",
+    "productName": "Prorab",
     "appId": "io.github.ra3valik.prorab",
     "files": [
       "out/**"
