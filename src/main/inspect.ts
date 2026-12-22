@@ -1,0 +1,113 @@
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { Inspection } from '../shared/types'
+
+const README = /^readme(\.(md|markdown|txt|rst))?$/i
+const MAX_BYTES = 1_000_000
+
+async function read(path: string): Promise<string> {
+  try {
+    if ((await stat(path)).size > MAX_BYTES) return ''
+    return (await readFile(path, 'utf8')).replace(/^\uFEFF/, '')
+  } catch {
+    return ''
+  }
+}
+
+const json = (text: string): Record<string, any> => {
+  try {
+    return JSON.parse(text) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+/** Короткий README: меньше 200 знаков текста без заголовков, картинок и разметки. */
+export function isThin(text: string): boolean {
+  const prose = text
+    .replace(/<[^>]*>/g, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/^#+ .*$/gm, '')
+    .replace(/[\s#*`>|_-]+/g, ' ')
+    .trim()
+  return prose.length < 200
+}
+
+/** Адрес origin без логина и токена, ссылкой на веб-страницу, если она выводится из адреса. */
+export function originUrl(config: string): string | null {
+  const section = config.match(/\[remote "origin"\]([^[]*)/)?.[1]
+  const url = section?.match(/^\s*url\s*=\s*(\S+)/m)?.[1]
+  if (!url) return null
+  const ssh = url.match(/^(?:ssh:\/\/)?[^@/\s]+@([^:/]+)(?::\d+(?=\/))?[:/](.+)$/)
+  if (ssh) return `https://${ssh[1]}/${ssh[2]!.replace(/\.git$/, '')}`
+  if (!/^https?:\/\//.test(url) || !URL.canParse(url)) return null
+  const clean = new URL(url)
+  clean.username = clean.password = clean.search = clean.hash = ''
+  return clean.href.replace(/\.git$/, '')
+}
+
+const NODE_STACK: [string, string][] = [
+  ['electron', 'Electron'],
+  ['next', 'Next.js'],
+  ['nuxt', 'Nuxt'],
+  ['react', 'React'],
+  ['vue', 'Vue'],
+  ['svelte', 'Svelte'],
+  ['@nestjs/core', 'NestJS'],
+  ['express', 'Express'],
+]
+
+export async function inspect(path: string): Promise<Inspection> {
+  const result: Inspection = {
+    exists: false, readme: null, stack: [], tags: [], description: '', branch: null, remote: null,
+  }
+  let files: string[]
+  try {
+    files = (await readdir(path, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name)
+  } catch {
+    return result
+  }
+  result.exists = true
+
+  const file = (name: string) => (files.includes(name) ? read(join(path, name)) : Promise.resolve(''))
+  const readmeName = files.find((f) => /^readme\.(md|markdown)$/i.test(f)) ?? files.find((f) => README.test(f))
+  const [readme, pkgText, composerText, requirements, pyproject, head, config] = await Promise.all([
+    readmeName ? read(join(path, readmeName)) : '',
+    file('package.json'), file('composer.json'), file('requirements.txt'), file('pyproject.toml'),
+    read(join(path, '.git', 'HEAD')), read(join(path, '.git', 'config')),
+  ])
+
+  if (readmeName) result.readme = { file: readmeName, text: readme, thin: isThin(readme) }
+  result.branch = head.match(/^ref: refs\/heads\/(.+)/)?.[1]?.trim() ?? null
+  result.remote = originUrl(config)
+
+  const pkg = json(pkgText)
+  const composer = json(composerText)
+  const nodeDeps = { ...pkg.dependencies, ...pkg.devDependencies }
+  const phpDeps = { ...composer.require }
+  const python = `${requirements}\n${pyproject}`.toLowerCase()
+  const has = (...names: string[]) => names.some((n) => files.includes(n))
+  const add = (condition: unknown, name: string) => condition && result.stack.push(name)
+
+  add(has('package.json'), 'Node.js')
+  for (const [dep, name] of NODE_STACK) add(dep in nodeDeps, name)
+  add(has('composer.json') || files.some((f) => f.endsWith('.php')), 'PHP')
+  add('laravel/framework' in phpDeps, 'Laravel')
+  add(has('requirements.txt', 'pyproject.toml', 'manage.py'), 'Python')
+  for (const name of ['Django', 'Flask', 'FastAPI']) add(python.includes(name.toLowerCase()), name)
+  add(has('go.mod'), 'Go')
+  add(has('Cargo.toml'), 'Rust')
+  add(has('Dockerfile', 'compose.yml', 'compose.yaml', 'docker-compose.yml', 'docker-compose.yaml'), 'Docker')
+
+  const botDeps = ['telegraf', 'grammy', 'node-telegram-bot-api', 'discord.js']
+  if (botDeps.some((d) => d in nodeDeps) || /aiogram|telebot|telegram-bot|discord\.py/.test(python)) {
+    result.tags.push('бот')
+  } else if ('electron' in nodeDeps) result.tags.push('приложение')
+  else if (['next', 'nuxt', 'react', 'vue', 'svelte'].some((d) => d in nodeDeps) || has('index.html')) {
+    result.tags.push('сайт')
+  }
+
+  const description = pkg.description || composer.description
+  if (typeof description === 'string') result.description = description
+  return result
+}

@@ -1,0 +1,62 @@
+{
+  "name": "prorab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Панель управления своими проектами: папки, запуск, адреса и README в одном окне",
+  "author": "Ra3Valik",
+  "repository": "github:Ra3Valik/prorab",
+  "main": "out/main/index.js",
+  "packageManager": "pnpm@10.23.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "postinstall": "install-electron",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "check": "tsc && node --test tests/*.test.ts",
+    "dist": "pnpm build && electron-builder --publish never"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
+  },
+  "build": {
+    "productName": "Прораб",
+    "appId": "io.github.ra3valik.prorab",
+    "files": [
+      "out/**"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Prorab-Setup-${version}.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "releaseType": "release"
+    }
+  },
+  "devDependencies": {
+    "@fontsource-variable/golos-text": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
