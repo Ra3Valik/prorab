@@ -122,7 +122,7 @@ const en = {
   'Пайплайн на этом компьютере': 'Pipeline on this computer',
   'Прогнать пайплайн': 'Run pipeline',
   'Прервать пайплайн': 'Cancel pipeline',
-  'Локально пропустим: {steps}': 'Skipped locally: {steps}',
+  'Только проверка. Не выполнятся шаги, которым нужен сервер или секреты: {steps}': 'Check only. Steps that need a server or secrets will not run: {steps}',
   'Первый прогон пайплайна': 'First pipeline run',
   'Скачать и запустить': 'Download and run',
   'Prorab скачает с GitHub программу act (9 МБ), она выполняет GitHub Actions в Docker. При первом прогоне Docker загрузит образ Ubuntu, около 600 МБ.':
@@ -279,6 +279,9 @@ const en = {
   'Новый разговор': 'New conversation',
   'Обычный Claude Code в отдельном окне. Начатый здесь разговор продолжится там': 'Regular Claude Code in a separate window. A conversation started here continues there',
   'Открыть в терминале': 'Open in terminal',
+
+  'Версия {version}': 'Version {version}',
+  'Что нового': 'What is new',
 
   // Экран сервера
   '{n} МБ': '{n} MB',

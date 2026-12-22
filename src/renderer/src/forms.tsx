@@ -1,3 +1,4 @@
+import { version } from '../../../package.json'
 import { isBotProject, tr, type Language } from '../../shared/i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Folder, Project, Tool } from '../../shared/types'
@@ -306,6 +307,10 @@ export function SettingsForm(props: { language: Language; onClose(): void; onSav
         </select>
         <small>{tr('Стандартные папки и теги тоже переведутся, свои останутся как есть.')}</small>
       </label>
+      <p>
+        {tr('Версия {version}', { version })}{' '}
+        <button type="button" className="link" onClick={() => void window.prorab.openUrl(`https://github.com/Ra3Valik/prorab/releases/tag/v${version}`)}>{tr('Что нового')}</button>
+      </p>
     </Modal>
   )
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- The app version and a link to its changes are shown in the settings.
+- Command results are colored: green for success, red for errors.
+- Clearer note about the steps a local pipeline does not run.
+
 ## 0.7.0
 
 - Open a server to see its load, memory, disk, containers and services, read logs and restart them after a confirmation.

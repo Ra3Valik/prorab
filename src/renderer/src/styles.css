@@ -135,6 +135,9 @@ input::placeholder { color: #8d979f; }
 .command[aria-current='true'] { background: #3a4148; }
 .command .name { flex: 1; text-align: left; overflow-wrap: anywhere; opacity: 1; padding: 3px 10px; }
 .command small { display: block; font-size: 12px; color: var(--dim); }
+.command small.good, .output .good { color: #a3d483; }
+.command small.bad, .output .bad { color: var(--bad); }
+.command small.busy, .output .busy { color: var(--arch-light); }
 .command .action { flex: none; padding: 3px 9px; }
 .output { display: flex; flex-direction: column; min-height: 0; padding: 18px 0 0; }
 .output p { padding: 0 14px 8px; color: var(--dim); }

@@ -37,6 +37,9 @@ const GROUPS: [Command['kind'], Key][] = [
   ['other', 'Остальное'],
 ]
 
+/** Зелёный при успехе, красный при ошибке, голубой во время работы */
+const runTone = (run: Run) => (run.running ? 'busy' : run.stopped ? '' : run.code === 0 ? 'good' : 'bad')
+
 function runStatus(run: Run): string {
   if (run.running) return tr('работает')
   if (run.stopped) return tr('остановлено')
@@ -362,8 +365,8 @@ export function ProjectView(props: {
                         <div key={c.command} className="command" aria-current={run?.command === c.command}>
                           <button className="name" title={c.command} disabled={!last} onClick={() => setShown(c.command)}>
                             {c.title ?? c.command}
-                            {!!c.skipped?.length && <small>{tr('Локально пропустим: {steps}', { steps: c.skipped.join(', ') })}</small>}
-                            {last && <small>{runStatus(last)}</small>}
+                            {!!c.skipped?.length && <small>{tr('Только проверка. Не выполнятся шаги, которым нужен сервер или секреты: {steps}', { steps: c.skipped.join(', ') })}</small>}
+                            {last && <small className={runTone(last)}>{runStatus(last)}</small>}
                           </button>
                           <button className="action" onClick={() => toggle(c.command)} aria-label={last?.running ? tr('Остановить {command}', { command: c.command }) : tr('Запустить {command}', { command: c.command })}>
                             {last?.running ? tr('Стоп') : tr('Пуск')}
@@ -379,7 +382,7 @@ export function ProjectView(props: {
             <div className="output">
               {run ? (
                 <>
-                  <p><b>{run.command}</b> {runStatus(run)}{run.running && run.url && <>, {link(run.url)}</>}</p>
+                  <p><b>{run.command}</b> <span className={runTone(run)}>{runStatus(run)}</span>{run.running && run.url && <>, {link(run.url)}</>}</p>
                   <Log key={run.command} run={run} />
                 </>
               ) : (

@@ -313,7 +313,8 @@ app.whenReady().then(() => {
   for (const [name, handler] of Object.entries(api)) {
     ipcMain.handle(name, (_event, ...args) => (handler as (...a: unknown[]) => unknown)(...args))
   }
-  // Без этого Windows не показывает уведомления
-  app.setAppUserModelId('io.github.ra3valik.prorab')
+  // Без этого Windows не показывает уведомления. При разработке нельзя: Electron создаст в «Пуске» свой ярлык
+  // с тем же идентификатором, и установленный Prorab получит чужой значок
+  if (app.isPackaged) app.setAppUserModelId('io.github.ra3valik.prorab')
   createWindow()
 })
