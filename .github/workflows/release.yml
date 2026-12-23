@@ -10,7 +10,7 @@ jobs:
   build:
     strategy:
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -34,9 +34,8 @@ jobs:
             dist/*.exe.blockmap
             dist/*.AppImage
             dist/*.deb
-            dist/*.dmg
             dist/latest*.yml
-  # One job creates the release, so it appears only when every system has been built
+  # One job creates the release, so it appears only when both systems have been built
   publish:
     needs: build
     if: github.ref_type == 'tag'
@@ -52,5 +51,25 @@ jobs:
           awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
       - run: gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Prorab ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+  # macOS machines can stay in the queue for long, so the dmg files join the release later
+  macos:
+    needs: publish
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+      - run: pnpm exec electron-builder --publish never
+      - if: github.ref_type == 'tag'
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.dmg dist/latest-mac.yml
         env:
           GH_TOKEN: ${{ github.token }}
