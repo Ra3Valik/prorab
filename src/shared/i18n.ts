@@ -498,6 +498,35 @@ const en = {
   'запускается вручную': 'manual',
   'образ задан переменной': 'image comes from a variable',
   'нет команд': 'no commands',
+  // ИИ
+  'Claude API не принял ключ. Проверьте его в «Подключениях»': 'The Claude API rejected the key. Check it in Connections',
+  'Достигнут лимит Claude API. Попробуйте позже': 'The Claude API limit is reached. Try again later',
+  'Нет связи с Claude API': 'Cannot reach the Claude API',
+  'Claude API ответил ошибкой: {text}': 'The Claude API returned an error: {text}',
+  'Claude отказался отвечать на этот запрос': 'Claude declined this request',
+  'Ответ Claude оборвался. Попробуйте ещё раз': 'Claude’s answer was cut off. Try again',
+  'Это не похоже на ключ Claude API': 'This does not look like a Claude API key',
+  'Сервисы': 'Services',
+  'Работает через Claude API по вашему ключу. Чат в проекте всегда идёт через Claude Code.': 'Works through the Claude API with your key. Chats in projects always use Claude Code.',
+  'Работает через Claude Code с вашей подпиской. Можно подключить ключ Claude API, тогда Claude Code для подсказок не нужен.': 'Works through Claude Code with your subscription. You can connect a Claude API key, then suggestions do not need Claude Code.',
+  'Ключ Claude API': 'Claude API key',
+  'Ключ шифруется и остаётся только на этом компьютере. Запросы оплачиваются с вашего счёта Claude API, модель Claude Opus 5.6.': 'The key is encrypted and stays on this computer. Requests are billed to your Claude API account, the model is Claude Opus 5.6.',
+  'Взять': 'Take',
+  'Скрыть предложения': 'Hide suggestions',
+  'Claude думает…': 'Claude is thinking…',
+  'Предложить задачи с Claude': 'Suggest tasks with Claude',
+  'Claude получит описание, стек, README и список задач. Код и .env не передаются': 'Claude gets the description, stack, README and task list. Code and .env are not sent',
+  'Claude пишет…': 'Claude is writing…',
+  'Написать с Claude': 'Write with Claude',
+  'Разобрать проект': 'Explain the project',
+  'Найти слабые места': 'Find weak spots',
+  'Разбери этот проект: что он делает, из каких частей состоит, как запускается, как части связаны. Коротко, со ссылками на файлы.': 'Explain this project: what it does, what parts it has, how to run it and how the parts are connected. Keep it short and refer to files.',
+  'Найди в проекте ошибки, дыры в безопасности и места, которые сломаются первыми. Отсортируй по важности и укажи файлы. Ничего не меняй.': 'Find bugs, security holes and the places that will break first. Sort them by importance and name the files. Do not change anything.',
+  'Развить идею с Claude': 'Develop the idea with Claude',
+  'Придумать идею с Claude': 'Come up with an idea with Claude',
+  'Перевожу…': 'Translating…',
+  'Перевести описание': 'Translate the description',
+  'Перевести описания проектов с Claude ({n})': 'Translate project descriptions with Claude ({n})',
 } as const
 
 export type Key = keyof typeof en
@@ -515,6 +544,9 @@ export function tr(key: Key, values: Record<string, string | number> = {}): stri
 /** Тег ставится на языке интерфейса, а язык могли сменить, поэтому проверяем оба варианта */
 export const isBotProject = (tags: string[]) => tags.includes('бот') || tags.includes('bot')
 export const translations = en
+
+/** Написан ли текст не на языке интерфейса. Хватает разницы алфавитов */
+export const isForeign = (text: string, to: Language = language) => (to === 'ru' ? /[a-z]{3}/i.test(text) && !/[а-яё]/i.test(text) : /[а-яё]/i.test(text))
 
 /** Меняет язык вместе со стандартными папками и тегами. Свои названия не трогает. */
 export function switchLanguage(store: Store, to: Language): Store {

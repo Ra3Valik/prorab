@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { Account, AccountKind, GitCheck, GitSystem, Ping, Repo, Server, SshKey } from '../../shared/types'
 import { Modal } from './forms'
 import { ServerView } from './ServerView'
+import { Services } from './Services'
 
 type Props = { onError(e: unknown): void; onCloned(path: string): void }
 type Form = 'account' | 'server' | 'key' | { identity: GitSystem } | { trust: string; prints: string[] }
@@ -135,6 +136,8 @@ export function Connections({ onError, onCloned }: Props) {
           })}
         </ul>
       </section>
+
+      <Services onError={onError} />
 
       {form === 'account' && (
         <AccountForm onError={onError} onClose={() => setForm(null)} onDone={async () => { await loadAccounts(); setForm(null) }} />

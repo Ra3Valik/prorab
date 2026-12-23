@@ -33,7 +33,7 @@ export function IdeaView(props: {
       </section>
       <section className="tile readme">
         <h2>{tr('Задачи')}</h2>
-        <div className="scroll"><TaskList tasks={project.tasks} onChange={props.onTasks} /></div>
+        <div className="scroll"><TaskList projectId={project.id} tasks={project.tasks} onChange={props.onTasks} onError={onError} /></div>
       </section>
       {building && <BuildForm {...props} onClose={() => setBuilding(false)} />}
     </div>

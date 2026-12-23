@@ -45,7 +45,8 @@ export function Progress({ tasks }: { tasks: Task[] }) {
   )
 }
 
-export function TaskList({ tasks, onChange }: { tasks: Task[]; onChange: Change }) {
+export function TaskList({ projectId, tasks, onChange, onError }: { projectId: string; tasks: Task[]; onChange: Change; onError(e: unknown): void }) {
+  const [ideas, setIdeas] = useState<string[] | 'wait' | null>(null)
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
   return (
@@ -64,6 +65,25 @@ export function TaskList({ tasks, onChange }: { tasks: Task[]; onChange: Change 
         <input type="date" value={due} aria-label={tr('Срок новой задачи')} onChange={(e) => setDue(e.target.value)} />
         <button className="action" disabled={!title.trim()}>{tr('Добавить')}</button>
       </form>
+      {Array.isArray(ideas) ? (
+        <div className="offer ideas">
+          <ul className="rows">
+            {ideas.map((t) => (
+              <li key={t}><div>{t}</div><button className="action" onClick={() => { onChange([...tasks, newTask(t, null)]); setIdeas(ideas.filter((x) => x !== t)) }}>{tr('Взять')}</button></li>
+            ))}
+          </ul>
+          <button className="quiet" onClick={() => setIdeas(null)}>{tr('Скрыть предложения')}</button>
+        </div>
+      ) : (
+        <button
+          className="link"
+          disabled={ideas === 'wait'}
+          title={tr('Claude получит описание, стек, README и список задач. Код и .env не передаются')}
+          onClick={() => { setIdeas('wait'); window.prorab.suggestTasks(projectId).then(setIdeas, (e) => { setIdeas(null); onError(e) }) }}
+        >
+          {ideas === 'wait' ? tr('Claude думает…') : tr('Предложить задачи с Claude')}
+        </button>
+      )}
       <ul className="tasks">{sorted(tasks).map((t) => <TaskRow key={t.id} task={t} tasks={tasks} onChange={onChange} />)}</ul>
     </div>
   )

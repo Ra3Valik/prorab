@@ -1,6 +1,6 @@
 {
   "name": "prorab",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "private": true,
   "license": "MIT",
   "description": "Desktop dashboard for your own projects: folders, one-click run, logs, addresses and README in one window",
@@ -44,6 +44,7 @@
     }
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@dagrejs/dagre": "^3.1.5",
     "@fontsource-variable/golos-text": "^5.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",

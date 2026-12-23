@@ -10,6 +10,8 @@ import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parse
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { moveProject, ordered, togglePin, byDependencies } from '../src/shared/order.ts'
 import { sorted, term } from '../src/shared/tasks.ts'
+import { askApi, checkKey, draftReadme, suggestIdea, suggestTasks, translate } from '../src/main/ai.ts'
+import { createSecrets } from '../src/main/secrets.ts'
 import { readEvent } from '../src/main/claude.ts'
 import { itemCommand, parseState } from '../src/main/servers.ts'
 import { collectFacts, findEdges, mergeAnswer, type Facts } from '../src/main/links.ts'
@@ -21,7 +23,7 @@ import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
 import { emptyStore, loadStore, saveStore } from '../src/main/store.ts'
 import { parseProcesses } from '../src/main/tools.ts'
 import type { Project, Store } from '../src/shared/types.ts'
-import { languageOf, setLanguage, switchLanguage, tr, translations } from '../src/shared/i18n.ts'
+import { isForeign, languageOf, setLanguage, switchLanguage, tr, translations } from '../src/shared/i18n.ts'
 import { normalizeTelegram, normalizeUrl } from '../src/shared/url.ts'
 
 const temp = () => mkdtempSync(join(tmpdir(), 'prorab-'))
@@ -471,4 +473,72 @@ test('GitLab CI: extends, reference, стадии и рискованные за
   assert.match(jobs.unit.steps[0].run, /export P="\\`id\\` \\\$\(id\)"/)
   assert.deepEqual((await detectPipelines(dir)).map((c) => c.command), ['act -W .gitlab-ci.yml', 'act -W .gitlab-ci.yml -j build-it', 'act -W .gitlab-ci.yml -j unit'])
   assert.equal(plan.missing.length, 1)
+})
+
+test('ИИ: ответы проверяются, код и .env не уходят', async () => {
+  const dir = temp()
+  writeFileSync(join(dir, '.env'), 'SECRET=hunter2')
+  writeFileSync(join(dir, '.env.example'), 'SECRET=')
+  writeFileSync(join(dir, 'main.py'), 'print("code-body")')
+  const project = { id: '1', name: 'x', description: 'd', path: dir, features: '', tasks: [{ id: 't', title: 'Old', done: false, due: null }] } as unknown as Project
+  let asked = ''
+  const say = (answer: string) => async (prompt: string) => ((asked = prompt), answer)
+  assert.deepEqual(await suggestTasks(say('Вот: {"tasks": ["A", "  B\\nb ", "", 5]}'), project), ['A', 'B b'])
+  assert.ok(asked.includes('main.py') && asked.includes('SECRET') && asked.includes('Old'))
+  assert.ok(!asked.includes('hunter2') && !asked.includes('code-body') && !asked.includes('".env"'))
+  assert.equal(await draftReadme(say('```markdown\n# X\n```'), project), '# X\n')
+  assert.deepEqual(await translate(say('{"items": ["один", ""]}'), ['one', 'two']), ['один', 'two'])
+  await assert.rejects(translate(say('{"items": ["один"]}'), ['one', 'two']))
+  assert.deepEqual(await suggestIdea(say('{"name": "Other", "description": "D", "features": ["a", "- b"]}'), { name: 'Mine', description: '', features: '' }, []), { name: 'Mine', description: 'D', features: '- a\n- b' })
+  assert.deepEqual([isForeign('Task tracker', 'ru'), isForeign('Бот для задач', 'ru'), isForeign('Бот', 'en'), isForeign('', 'ru')], [true, false, true, false])
+})
+
+test('Claude API: запрос, отказ, неверный ключ', async () => {
+  let stop = 'end_turn'
+  let seen: any
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (d) => (body += d)).on('end', () => {
+      if (req.headers.authorization !== 'Bearer good') return res.writeHead(401, { 'content-type': 'application/json' }).end('{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}')
+      if (req.method === 'GET') return res.writeHead(200, { 'content-type': 'application/json' }).end('{"id":"claude-opus-5-6","type":"model"}')
+      seen = { ...JSON.parse(body), beta: req.headers['anthropic-beta'] }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      const send = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`)
+      send('message_start', { message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } })
+      send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
+      send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'привет' } })
+      send('content_block_stop', { index: 0 })
+      send('message_delta', { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 1 } })
+      send('message_stop', {})
+      res.end()
+    })
+  }).listen(0)
+  const url = `http://localhost:${(server.address() as { port: number }).port}`
+  try {
+    await checkKey('good', url)
+    await assert.rejects(checkKey('bad', url), /не принял ключ/)
+    assert.equal(await askApi('good', 'q', url), 'привет')
+    assert.deepEqual([seen.model, seen.fallbacks, seen.stream, seen.thinking], ['claude-opus-5-6', 'default', true, undefined])
+    assert.match(seen.beta, /server-side-fallback-2026-07-01/)
+    stop = 'refusal'
+    await assert.rejects(askApi('good', 'q', url), /отказался/)
+    stop = 'max_tokens'
+    await assert.rejects(askApi('good', 'q', url), /оборвался/)
+  } finally {
+    server.close()
+  }
+})
+
+test('ключи сервисов хранятся зашифрованными', () => {
+  const file = join(temp(), 'secrets.json')
+  const crypt = { isEncryptionAvailable: () => true, encryptString: (t: string) => Buffer.from([...t].reverse().join('')), decryptString: (b: Buffer) => [...b.toString()].reverse().join('') }
+  const secrets = createSecrets(() => file, crypt)
+  assert.equal(secrets.get('claude'), null)
+  secrets.set('claude', 'sk-1')
+  secrets.set('asana', 'a')
+  assert.equal(secrets.get('claude'), 'sk-1')
+  assert.ok(!readFileSync(file, 'utf8').includes('sk-1'))
+  secrets.set('claude', null)
+  assert.deepEqual([secrets.get('claude'), secrets.get('asana')], [null, 'a'])
+  assert.throws(() => createSecrets(() => file, { ...crypt, isEncryptionAvailable: () => false }).set('x', 'y'))
 })

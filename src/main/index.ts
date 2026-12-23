@@ -4,6 +4,7 @@ import { access, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Api, GitState, Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
+import { askApi, askCli, checkKey, draftReadme, suggestIdea, suggestTasks, translate, type Ask } from './ai'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
 import { createChats, openTerminal } from './claude'
 import { containers, stopContainers } from './docker'
@@ -14,6 +15,7 @@ import { hasAct, installAct, preparePipeline } from './pipelines'
 import { createRunner, isCompose } from './runner'
 import { createHosting, inspectServer, serverLogs } from './servers'
 import { addServer, checkServer, createKey, fingerprints, listKeys, listServers } from './ssh'
+import { createSecrets } from './secrets'
 import { loadStore, saveStore } from './store'
 import { toolPath, toolStatuses } from './tools'
 
@@ -43,6 +45,13 @@ const chats = createChats(
 )
 
 const hosting = createHosting(() => join(app.getPath('userData'), 'hosting.json'), safeStorage)
+
+const secrets = createSecrets(() => join(app.getPath('userData'), 'secrets.json'), safeStorage)
+
+const ask: Ask = (prompt) => {
+  const key = secrets.get('claude')
+  return key ? askApi(key, prompt) : askCli(prompt, join(app.getPath('userData'), 'claude'))
+}
 
 const actDir = () => join(app.getPath('userData'), 'act')
 /** Уборка за пайплайнами, которые ещё идут */
@@ -163,7 +172,7 @@ const api: Api = {
     return result.filePaths[0] ?? null
   },
   async buildGraph(projectIds, ai) {
-    return buildGraph(projectIds.map(findProject).filter((p) => p.path), ai === true, join(app.getPath('userData'), 'claude'))
+    return buildGraph(projectIds.map(findProject).filter((p) => p.path), ai === true ? ask : null)
   },
   async findProjects() {
     const result = await dialog.showOpenDialog(window!, { title: tr('Папка, где лежат проекты'), properties: ['openDirectory'] })
@@ -188,6 +197,30 @@ const api: Api = {
   },
   async openTerminal(projectId) {
     await openTerminal(findOnDisk(projectId).path, chats.list().find((c) => c.projectId === projectId)?.session ?? null)
+  },
+  async services() {
+    return { claude: secrets.get('claude') !== null }
+  },
+  async connectClaude(key) {
+    const clean = String(key).trim()
+    if (!/^[\w-]{20,300}$/.test(clean)) throw new Error(tr('Это не похоже на ключ Claude API'))
+    await checkKey(clean)
+    secrets.set('claude', clean)
+  },
+  async disconnectService(name) {
+    secrets.set(String(name), null)
+  },
+  async translate(texts) {
+    return translate(ask, texts.map(String))
+  },
+  async draftReadme(projectId) {
+    return draftReadme(ask, findOnDisk(projectId))
+  },
+  async suggestTasks(projectId) {
+    return suggestTasks(ask, findProject(projectId))
+  },
+  async suggestIdea(idea) {
+    return suggestIdea(ask, idea, loadStore(storeFile()).store.projects.map((p) => p.name))
   },
   async tools() {
     return toolStatuses(loadStore(storeFile()).store.tools)

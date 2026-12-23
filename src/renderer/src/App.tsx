@@ -455,9 +455,15 @@ export function App() {
       {dialog?.kind === 'settings' && (
         <SettingsForm
           language={store.language}
+          projects={projects}
           onClose={() => setDialog(null)}
-          onSave={async (language) => {
-            await save(switchLanguage(store, language))
+          onSave={async (language, foreign) => {
+            await update((old) => switchLanguage(old, language))
+            if (foreign.length) {
+              const texts = await window.prorab.translate(foreign.map((p) => p.description))
+              const ready = new Map(foreign.map((p, i) => [p.id, texts[i]!]))
+              await update((old) => ({ ...old, projects: old.projects.map((p) => (ready.has(p.id) ? { ...p, description: ready.get(p.id)! } : p)) }))
+            }
             setDialog(null)
           }}
         />

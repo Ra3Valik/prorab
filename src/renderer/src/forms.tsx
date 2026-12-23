@@ -1,5 +1,5 @@
 import { version } from '../../../package.json'
-import { isBotProject, tr, type Language } from '../../shared/i18n'
+import { isBotProject, isForeign, tr, type Language } from '../../shared/i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Folder, Project, Tool } from '../../shared/types'
 import { normalizeTelegram, normalizeUrl } from '../../shared/url'
@@ -80,6 +80,14 @@ export function ProjectForm(props: {
 
   const [commands, setCommands] = useState(p.commands.join('\n'))
 
+  const [asking, setAsking] = useState(false)
+  const [problem, setProblem] = useState('')
+  const ask = (question: Promise<Partial<Project>>) => {
+    setAsking(true)
+    setProblem('')
+    question.then(set, (e) => setProblem(errorText(e))).finally(() => setAsking(false))
+  }
+
   const [custom, setCustom] = useState(props.tools)
   const needs = p.needs ?? []
   const toolChoices = [{ id: 'docker', name: 'Docker' }, { id: 'ospanel', name: 'OSPanel' }, ...custom]
@@ -141,6 +149,19 @@ export function ProjectForm(props: {
           <small>{tr('Можно в Markdown.')}</small>
         </label>
       )}
+      <div className="assist">
+        {!p.path && (
+          <button type="button" className="link" disabled={asking} onClick={() => ask(window.prorab.suggestIdea({ name: p.name, description: p.description, features: p.features }))}>
+            {asking ? tr('Claude думает…') : p.name || p.description ? tr('Развить идею с Claude') : tr('Придумать идею с Claude')}
+          </button>
+        )}
+        {p.path && isForeign(p.description) && (
+          <button type="button" className="link" disabled={asking} onClick={() => ask(window.prorab.translate([p.description]).then(([description]) => ({ description })))}>
+            {asking ? tr('Перевожу…') : tr('Перевести описание')}
+          </button>
+        )}
+        {problem && <span className="bad">{problem}</span>}
+      </div>
       {props.summary && props.summary !== p.description && (
         <button type="button" className="link from-readme" title={props.summary} onClick={() => set({ description: props.summary })}>
           {tr('Взять описание из README')}
@@ -303,10 +324,12 @@ export function TrustDialog(props: { project: Project; command: string; onClose(
   )
 }
 
-export function SettingsForm(props: { language: Language; onClose(): void; onSave(language: Language): Promise<void> }) {
+export function SettingsForm(props: { language: Language; projects: Project[]; onClose(): void; onSave(language: Language, translate: Project[]): Promise<void> }) {
   const [language, setLanguage] = useState(props.language)
+  const [translate, setTranslate] = useState(false)
+  const foreign = props.projects.filter((p) => isForeign(p.description, language))
   return (
-    <Modal title={tr('Настройки')} submit={tr('Сохранить')} onClose={props.onClose} onSubmit={() => props.onSave(language)}>
+    <Modal title={tr('Настройки')} submit={tr('Сохранить')} onClose={props.onClose} onSubmit={() => props.onSave(language, translate ? foreign : [])}>
       <label>
         {tr('Язык')}
         <select value={language} autoFocus onChange={(e) => setLanguage(e.target.value as Language)}>
@@ -315,6 +338,9 @@ export function SettingsForm(props: { language: Language; onClose(): void; onSav
         </select>
         <small>{tr('Стандартные папки и теги тоже переведутся, свои останутся как есть.')}</small>
       </label>
+      {foreign.length > 0 && (
+        <label className="check"><input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} />{tr('Перевести описания проектов с Claude ({n})', { n: foreign.length })}</label>
+      )}
       <p>
         {tr('Версия {version}', { version })}{' '}
         <button type="button" className="link" onClick={() => void window.prorab.openUrl(`https://github.com/Ra3Valik/prorab/releases/tag/v${version}`)}>{tr('Что нового')}</button>

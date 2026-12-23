@@ -114,6 +114,10 @@ export type GitCheck = Ping & { name: string }
 /** distro пуст у самой системы, у WSL это имя дистрибутива */
 export type GitSystem = { name: string; distro: string | null; version: string; user: string; email: string }
 
+/** Что подключено по ключу */
+export type Services = { claude: boolean }
+export type Idea = { name: string; description: string; features: string }
+
 export type Api = {
   load(): Promise<Store>
   save(store: Store): Promise<void>
@@ -141,6 +145,16 @@ export type Api = {
   stopChat(projectId: string): Promise<void>
   resetChat(projectId: string): Promise<void>
   openTerminal(projectId: string): Promise<void>
+  services(): Promise<Services>
+  /** Проверяет ключ бесплатным запросом и сохраняет. Без ключа подсказки идут через Claude Code */
+  connectClaude(key: string): Promise<void>
+  disconnectService(name: keyof Services): Promise<void>
+  /** Переводит на язык интерфейса, порядок сохраняется */
+  translate(texts: string[]): Promise<string[]>
+  /** Черновик README, ничего не записывает */
+  draftReadme(projectId: string): Promise<string>
+  suggestTasks(projectId: string): Promise<string[]>
+  suggestIdea(idea: Idea): Promise<Idea>
   tools(): Promise<ToolStatus[]>
   startTool(id: string): Promise<void>
   accounts(): Promise<Account[]>

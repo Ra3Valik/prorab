@@ -183,6 +183,7 @@ export function ProjectView(props: {
   const { project, folder, onError, runs } = props
   const [found, setFound] = useState<Inspection | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
+  const [writing, setWriting] = useState(false)
   const [tab, setTab] = useState<'readme' | 'run' | 'chat' | 'tasks'>(props.chat?.running ? 'chat' : runs.some((r) => r.running) ? 'run' : 'readme')
   const [checks, setChecks] = useState(0)
   const [access, setAccess] = useState<Ping | 'checking' | null>(null)
@@ -366,7 +367,7 @@ export function ProjectView(props: {
           <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Claude{props.chat?.running && ' …'}</button>
         </h2>
         {tab === 'tasks' ? (
-          <div className="scroll"><TaskList tasks={project.tasks} onChange={props.onTasks} /></div>
+          <div className="scroll"><TaskList projectId={project.id} tasks={project.tasks} onChange={props.onTasks} onError={onError} /></div>
         ) : tab === 'chat' ? (
           <ChatTab project={project} chat={props.chat} markdown={markdown} onSend={props.onSend} onReset={props.onReset} onError={onError} />
         ) : tab === 'run' ? (
@@ -423,6 +424,14 @@ export function ProjectView(props: {
                 <p>{readme ? tr('README совсем короткий. Можно дополнить его разделами про установку и запуск.') : tr('В проекте нет README. Можно начать с заготовки.')}</p>
                 <button className="primary" onClick={() => setDraft(draftReadme(project, found))}>
                   {readme ? tr('Дополнить README') : tr('Создать README')}
+                </button>
+                <button
+                  className="action"
+                  disabled={writing}
+                  title={tr('Claude получит описание, стек, README и список задач. Код и .env не передаются')}
+                  onClick={() => { setWriting(true); window.prorab.draftReadme(project.id).then(setDraft, onError).finally(() => setWriting(false)) }}
+                >
+                  {writing ? tr('Claude пишет…') : tr('Написать с Claude')}
                 </button>
               </div>
             )}

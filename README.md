@@ -33,6 +33,7 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Project ideas.** Write down a description, key features and tasks before there is any code. When you are ready, Prorab creates the folder, the README and a GitHub or GitLab repository.
 - **Local pipelines.** Run GitHub Actions and GitLab CI in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker.
 - **Claude Code in a project.** Write a prompt, choose whether Claude may only read, edit files or also run commands, and follow the work. The same conversation can be continued in a terminal. Requires [Claude Code](https://claude.com/claude-code).
+- **Suggestions from Claude.** Translate project descriptions, draft a README, get a list of next tasks or develop an idea. Works through Claude Code or with your own Claude API key.
 - **Links between projects.** Group the parts of one system, start them together and get a diagram of what depends on what. Prorab finds links in `.env.example`, Compose files and packages, and Claude Code can add the rest.
 - **Dependencies.** See whether Docker, OSPanel or any other program a project needs is running, and start it from the project card.
 - **Git accounts.** Connect several GitHub and GitLab accounts, including self-hosted GitLab, and clone a repository straight into Prorab.
@@ -126,7 +127,7 @@ git push --follow-tags
 - [x] **Links:** groups of related projects and a dependency diagram, from code or with Claude Code
 - [x] **Claude Code in projects:** send a prompt to a local project from Prorab and follow the work
 - [x] **Your servers:** see and control a VPS or shared hosting from Prorab
-- [ ] **AI:** ideas, project analysis, README drafts and translation of project descriptions via Claude Code CLI or the Claude API
+- [x] **AI:** ideas, project analysis, README drafts and translation of project descriptions via Claude Code CLI or the Claude API
 - [ ] **Staging:** create staging environments on your own servers, also right from an idea
 - [ ] **Distribution:** auto-updates, macOS and Linux builds
 - [ ] **Asana** integration
@@ -139,7 +140,7 @@ git push --follow-tags
 - Local pipelines run in containers without access to Docker, your GitHub token or files listed in `.gitignore`. The download of act is verified by checksum.
 - Prompts in a project go to Claude Code with your own account. It can read the project's files and applies your Claude Code settings. What it may change depends on the mode you choose, and actions that would need a confirmation are denied.
 - Opening a server only reads its state. Nothing is restarted without your confirmation. The Alwaysdata API key is encrypted and stays on your computer.
-- When you ask Claude Code to analyze links, it gets README excerpts, package lists, variable names and server addresses. Code, `.env` files and variable values are not passed.
+- When you ask Claude to analyze links, write a README or suggest tasks, it gets README excerpts, file and package names, variable names, server addresses and your tasks. Code, `.env` files and variable values are not passed. Without an API key the request goes through Claude Code, with a key it goes to the Claude API and is billed to your account. The key is encrypted like other tokens.
 - HTML inside a README is not rendered.
 - Credentials embedded in a git remote URL are never shown, and `.env` files are never read.
 - A corrupted data file is kept as a copy instead of being overwritten.

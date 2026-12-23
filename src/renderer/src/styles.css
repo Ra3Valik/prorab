@@ -286,3 +286,7 @@ form .actions { position: sticky; bottom: -2px; margin: 0; padding: 10px 0 2px; 
 .progress { display: grid; gap: 4px; min-width: 200px; color: var(--dim); font-size: 12.5px; }
 form .check { display: flex; align-items: center; gap: 8px; color: var(--ink); }
 .task-list form button { flex: none; }
+.assist { display: flex; gap: 12px; }
+.assist:empty { display: none; }
+.offer.ideas { display: grid; grid-template-columns: 1fr; justify-items: start; }
+.task-list > .link { justify-self: start; }

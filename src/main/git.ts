@@ -108,7 +108,8 @@ export async function createRepo(c: Credentials | null, parent: string, name: st
     await writeFile(join(target, 'README.md'), readme)
     await git(['init', '-q', '-b', 'main'])
     await git(['add', 'README.md'])
-    await git(['commit', '-q', '-m', 'Initial commit'])
+    // Без этой настройки git сам придумал бы почту вида user@computer
+    await git(['-c', 'user.useConfigOnly=true', 'commit', '-q', '-m', 'Initial commit'])
     if (c) {
       const made = c.kind === 'gitlab'
         ? await api(c, '/projects', { name, path: name, visibility: isPrivate ? 'private' : 'public' })

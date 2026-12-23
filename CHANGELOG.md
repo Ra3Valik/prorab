@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Claude can translate project descriptions, write a README draft, suggest tasks and develop an idea. Nothing is saved until you accept it.
+- These suggestions use Claude Code with your subscription, or the Claude API if you connect a key.
+- Ready-made prompts to explain a project or find its weak spots.
+- Creating a repository now asks for a commit email instead of letting git invent one.
+
 ## 0.8.1
 
 - Uncommitted changes and unpushed commits are shown in the project list and on the project card.

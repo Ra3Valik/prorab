@@ -6,6 +6,12 @@ import type { Chat, ChatMode, Project } from '../../shared/types'
 const drafts = new Map<string, string>()
 let lastMode: ChatMode = 'edit'
 
+/** Анализ проекта: только чтение, код видит сам Claude Code */
+const PRESETS = [
+  ['Разобрать проект', 'Разбери этот проект: что он делает, из каких частей состоит, как запускается, как части связаны. Коротко, со ссылками на файлы.'],
+  ['Найти слабые места', 'Найди в проекте ошибки, дыры в безопасности и места, которые сломаются первыми. Отсортируй по важности и укажи файлы. Ничего не меняй.'],
+] as const
+
 export function ChatTab(props: {
   project: Project
   chat: Chat | undefined
@@ -55,6 +61,13 @@ export function ChatTab(props: {
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
         }}
       >
+        {!chat?.items.length && (
+          <div className="tags">
+            {PRESETS.map(([label, prompt]) => (
+              <button key={label} onClick={() => { write(tr(prompt)); lastMode = 'read'; setMode('read') }}>{tr(label)}</button>
+            ))}
+          </div>
+        )}
         {!chat?.items.length && <p className="dim">{tr('Напишите, что сделать в этом проекте. Claude Code работает прямо в его папке, с вашей подпиской и настройками.')}</p>}
         {chat?.items.map((item, i) =>
           item.kind === 'text' ? <article key={i}>{props.markdown(item.text)}</article> : <p key={i} className={item.kind}>{item.text}</p>,
