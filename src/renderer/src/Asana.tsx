@@ -29,6 +29,7 @@ export function AsanaRow({ asana, onAsana, onError }: { asana: Project['asana'];
           <span>{tr('Asana: {name}', { name: asana.name })}{asana.mine && `, ${tr('только мои')}`}{asana.keep && `, ${tr('там не закрываются')}`}</span>
           <button className="link" disabled={busy} onClick={() => run(onAsana(asana))}>{busy ? tr('Обновляю…') : tr('Обновить')}</button>
           <button className="link" disabled={busy} onClick={() => setForm(true)}>{tr('Настроить')}</button>
+          {!!asana.hidden?.length && <button className="link" disabled={busy} onClick={() => run(onAsana({ ...asana, hidden: [] }))}>{tr('Вернуть убранные ({n})', { n: asana.hidden.length })}</button>}
           <button className="link" disabled={busy} title={tr('Задачи из Asana пропадут отсюда, в самой Asana ничего не изменится')} onClick={() => run(onAsana(null))}>{tr('Отвязать')}</button>
         </div>
       ) : (

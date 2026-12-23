@@ -18,12 +18,12 @@ export function IdeaView(props: {
   onTasks(tasks: Task[]): void
   onAsana(asana: Project['asana']): Promise<void>
   onFolder(path: string, staging: boolean): Promise<void>
+  onBuild(): void
   onInstall(): void
   onError(e: unknown): void
 }) {
   const { project, onError } = props
   const away = project.placed
-  const [building, setBuilding] = useState(false)
   return (
     <div className="stack" style={{ '--top': props.view.top ? `${props.view.top}px` : undefined } as React.CSSProperties}>
       <section className="tile fetch idea" style={{ '--c': props.folder?.color } as React.CSSProperties}>
@@ -33,9 +33,10 @@ export function IdeaView(props: {
           <h1>{project.name}</h1>
           {project.description && <p>{project.description}</p>}
           {away && <p>{project.repo ? project.repo.replace(/^https?:\/\//, '') : tr('У проекта нет репозитория на сервере, поэтому скачать его нельзя. Перенесите папку сами и укажите её здесь.')}</p>}
+          {!away && project.repo && <p><button className="link" onClick={() => void window.prorab.openUrl(project.repo).catch(onError)}>{project.repo.replace(/^https?:\/\//, '')}</button></p>}
           {project.features ? <article>{props.markdown(project.features)}</article> : !away && <p>{tr('Опишите основной функционал кнопкой «Изменить», он попадёт в README, когда начнёте разработку.')}</p>}
           <div className="actions-row">
-            {!away ? <button className="primary" onClick={() => setBuilding(true)}>{tr('Начать разработку')}</button> : project.repo && <button className="primary" onClick={props.onInstall}>{tr('Установить')}</button>}
+            {!away && !project.repo ? <button className="primary" onClick={props.onBuild}>{tr('Начать разработку')}</button> : project.repo && <button className="primary" onClick={props.onInstall}>{away ? tr('Установить') : tr('Скачать и начать')}</button>}
             <button className="action" onClick={() => void window.prorab.pickFolder().then((path) => (path ? props.onFolder(path, false) : undefined)).catch(onError)}>{tr('Папка уже есть')}</button>
           </div>
         </div>
@@ -45,14 +46,14 @@ export function IdeaView(props: {
       <section className="tile readme">
         <h2>{tr('Задачи')}</h2>
         <FullButton part="work" view={props.view} onView={props.onView} />
-        <div className="scroll"><TaskList project={project} onAsana={props.onAsana} onChange={props.onTasks} onError={onError} /></div>
+        <div className="scroll"><TaskList project={project} view={props.view} onView={props.onView} onAsana={props.onAsana} onChange={props.onTasks} onError={onError} /></div>
       </section>
-      {building && <BuildForm {...props} onClose={() => setBuilding(false)} />}
     </div>
   )
 }
 
-function BuildForm({ project, onClose, onFolder, onError }: { project: Project; onClose(): void; onFolder(path: string, staging: boolean): Promise<void>; onError(e: unknown): void }) {
+/** Папка, первый коммит и репозиторий для идеи */
+export function BuildForm({ project, onClose, onFolder, onError }: { project: Project; onClose(): void; onFolder(path: string, staging: boolean): Promise<void>; onError(e: unknown): void }) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [accountId, setAccountId] = useState('')
   const [name, setName] = useState(/^[\w. -]+$/.test(project.name) ? project.name.trim().toLowerCase().replaceAll(' ', '-') : '')

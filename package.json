@@ -1,6 +1,6 @@
 {
   "name": "prorab",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "license": "MIT",
   "description": "Desktop dashboard for your own projects: folders, one-click run, logs, addresses and README in one window",

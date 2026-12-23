@@ -4,15 +4,16 @@ import { useEffect, useRef, useState } from 'react'
 import { byDependencies } from '../../shared/order'
 import { applyCloud, same, toCloud, type Cloud } from '../../shared/cloud'
 import { DEFAULT_VIEW, STAGING, type View, type Chat, type ChatMode, type CloudAccount, type Folder, type GitState, type Group, type Project, type Run, type ServerAccess, type Store, type Task } from '../../shared/types'
-import { Connections } from './Connections'
+import { Connections, type OpenServer } from './Connections'
+import { AddForm, repoLink, type Chosen } from './Repos'
 import { InstallForm } from './InstallForm'
 import { isArt } from './Art'
 import { initials, SideButton, Splitter } from './Layout'
-import { mergeAsana } from '../../shared/tasks'
+import { mark, mergeAsana } from '../../shared/tasks'
 import { StagingForm } from './StagingForm'
 import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
 import { Links, newProject } from './Links'
-import { IdeaView } from './IdeaView'
+import { BuildForm, IdeaView } from './IdeaView'
 import { gitText, markdownOf, ProjectView } from './ProjectView'
 import { TasksPage } from './Tasks'
 
@@ -21,7 +22,7 @@ const IDEAS = 'ideas'
 const ideasFolder = (): Folder => ({ id: IDEAS, name: tr('Идеи'), color: '#D9A343' })
 
 type Start = { project: Project; command: string }
-type Dialog = { kind: 'update' } | { kind: 'install' | 'staging' | 'unstage'; project: Project } | { kind: 'installed'; project: Project; guide: string; setup: string | null } | { kind: 'group'; items: (Start & { commands: string[] })[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
+type Dialog = { kind: 'update' | 'add' } | { kind: 'build' | 'install' | 'staging' | 'unstage'; project: Project } | { kind: 'installed'; project: Project; guide: string; setup: string | null } | { kind: 'group'; items: (Start & { commands: string[] })[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -61,6 +62,10 @@ export function App() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
   const [page, setPage] = useState<'projects' | 'connections' | 'links' | 'tasks'>('projects')
+  const [server, setServer] = useState<OpenServer | null>(null)
+  /** Со страницы сервера возвращаемся к списку подключений, остальные страницы ведут к проектам */
+  const back = () => (page === 'connections' && server ? setServer(null) : setPage('projects'))
+  const openConnections = (open: OpenServer | null = null) => { setDialog(null); setServer(open); setPage('connections') }
   const [linkGroup, setLinkGroup] = useState<string | null>(null)
   const [runs, setRuns] = useState<Run[]>([])
   const [chats, setChats] = useState<Chat[]>([])
@@ -161,9 +166,9 @@ export function App() {
 
   const [version, setVersion] = useState<string | null>(null)
   useEffect(() => {
-    const check = () => void window.prorab.checkUpdate().then(setVersion, () => {})
+    const check = () => void window.prorab.checkUpdate(false).then(setVersion, () => {})
     check()
-    const timer = setInterval(check, 6 * 60 * 60_000)
+    const timer = setInterval(check, 60 * 60_000)
     return () => clearInterval(timer)
   }, [])
 
@@ -235,15 +240,17 @@ export function App() {
   async function setTasks(projectId: string, tasks: Task[]) {
     const before = latest.current!.projects.find((p) => p.id === projectId)
     const old = before?.tasks ?? []
+    const gone = old.filter((o) => o.asana && !tasks.some((t) => t.id === o.id)).map((o) => o.asana!)
     const ticked = tasks.filter((t) => t.asana && !before?.asana?.keep && old.some((o) => o.id === t.id && o.done !== t.done))
     try {
-      await patchProject(projectId, () => ({ tasks }))
+      // Задачу из Asana убрали только здесь: запоминаем, чтобы она не вернулась при обновлении
+      await patchProject(projectId, ({ asana }) => ({ tasks, ...(asana && gone.length > 0 && { asana: { ...asana, hidden: [...(asana.hidden ?? []), ...gone] } }) }))
       for (const t of ticked) await window.prorab.asanaComplete(t.asana!, t.done)
     } catch (e) {
       fail(e)
       // В Asana отметка не попала, возвращаем как было
       const back = new Map(ticked.map((t) => [t.id, !t.done]))
-      if (back.size) await patchProject(projectId, (p) => ({ tasks: p.tasks.map((t) => ({ ...t, done: back.get(t.id) ?? t.done })) })).catch(fail)
+      if (back.size) await patchProject(projectId, (p) => ({ tasks: p.tasks.map((t) => (back.has(t.id) ? mark(t, back.get(t.id)!) : t)) })).catch(fail)
     }
   }
 
@@ -252,14 +259,18 @@ export function App() {
     const incoming = asana && (await window.prorab.asanaTasks(asana.id, asana.mine))
     await patchProject(projectId, (p) => {
       const own = asana?.id === p.asana?.id && asana?.mine === p.asana?.mine ? p.tasks : p.tasks.filter((t) => !t.asana)
-      return { asana, tasks: incoming ? mergeAsana(own, incoming, asana?.keep) : own }
+      if (!asana || !incoming) return { asana, tasks: own }
+      // Пока шёл запрос, могли убрать ещё одну задачу. Пустой список значит «вернуть все»
+      const { hidden: asked, ...link } = asana
+      const hidden = asked?.length === 0 || p.asana?.id !== asana.id ? [] : (p.asana.hidden ?? [])
+      return { asana: { ...link, ...(hidden.length > 0 && { hidden }) }, tasks: mergeAsana(own, incoming, asana.keep, hidden) }
     })
   }
 
-  function addIdea() {
+  function addIdea(repo?: Chosen) {
     const project: Project = {
-      id: crypto.randomUUID(), name: '', description: '', path: '', folderId: IDEAS, tags: [], localUrl: '', stagingUrl: '',
-      telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', placed: false, repo: '', staging: null, asana: null,
+      id: crypto.randomUUID(), name: repo?.name.split('/').pop() ?? '', description: repo?.description ?? '', path: '', folderId: IDEAS, tags: [], localUrl: '', stagingUrl: '',
+      telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', placed: false, repo: repo ? repoLink(repo) : '', staging: null, asana: null,
     }
     setDialog({ kind: 'project', project, isNew: true, summary: '' })
   }
@@ -343,7 +354,7 @@ export function App() {
         return openFolder(index ? folders[index - 1]!.id : null)
       }
       const typing = (e.target as HTMLElement).matches('input, textarea, select')
-      if (e.key === 'Escape' && !typing && page !== 'projects') return setPage('projects')
+      if (e.key === 'Escape' && !typing && page !== 'projects') return back()
       if (page !== 'projects') return
       if (e.key === 'Escape' && !typing && layout.full) return setView({ full: '' })
       if (e.ctrlKey && e.code === 'KeyB') {
@@ -376,7 +387,7 @@ export function App() {
         search.current?.focus()
       } else if (!typing && e.code === 'KeyN') {
         e.preventDefault()
-        void addProject()
+        setDialog({ kind: 'add' })
       }
     }
     window.addEventListener('keydown', onKey)
@@ -399,7 +410,7 @@ export function App() {
       <header className="bar">
         {page === 'projects' && projects.length > 0
           ? <SideButton view={layout} onView={setView} />
-          : page !== 'projects' && <button className="quiet back" title="Esc" onClick={() => setPage('projects')}>← {tr('Назад')}</button>}
+          : page !== 'projects' && <button className="quiet back" title="Esc" onClick={back}>← {tr('Назад')}</button>}
         <nav aria-label={tr('Папки')}>
           <button aria-current={!folder && page === 'projects'} onClick={() => openFolder(null)} title="Alt+1">
             {tr('Все')} <small>{projects.length}</small>
@@ -425,8 +436,8 @@ export function App() {
         {version && <button className="action" onClick={() => setDialog({ kind: 'update' })}>{tr('Обновить до {version}', { version })}</button>}
         <button className="quiet" aria-pressed={page === 'tasks'} onClick={() => setPage(page === 'tasks' ? 'projects' : 'tasks')}>{tr('Задачи')}</button>
         <button className="quiet" aria-pressed={page === 'links'} onClick={() => { setLinkGroup(null); setPage(page === 'links' ? 'projects' : 'links') }}>{tr('Связи')}</button>
-        <button className="quiet" aria-pressed={page === 'connections'} title={cloudError && tr('Синхронизация не удалась: {error}', { error: cloudError })} onClick={() => setPage(page === 'connections' ? 'projects' : 'connections')}>{tr('Подключения')}{cloudError && <span className="bad"> !</span>}</button>
-        <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
+        <button className="quiet" aria-pressed={page === 'connections'} title={cloudError && tr('Синхронизация не удалась: {error}', { error: cloudError })} onClick={() => (page === 'connections' ? back() : openConnections())}>{tr('Подключения')}{cloudError && <span className="bad"> !</span>}</button>
+        <button className="primary" onClick={() => setDialog({ kind: 'add' })}>{tr('Добавить проект')}</button>
         <button className="quiet" aria-label={tr('Настройки')} title={tr('Настройки')} onClick={() => setDialog({ kind: 'settings' })}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="M3 7h10M19 7h2M3 17h2M11 17h10" />
@@ -444,7 +455,7 @@ export function App() {
       )}
 
       {page === 'tasks' ? (
-        <TasksPage projects={projects} onChange={(id, tasks) => void setTasks(id, tasks)} onOpen={reveal} />
+        <TasksPage view={layout} onView={setView} projects={projects} onChange={(id, tasks) => void setTasks(id, tasks)} onOpen={reveal} />
       ) : page === 'links' ? (
         <Links
           key={linkGroup}
@@ -462,6 +473,8 @@ export function App() {
         />
       ) : page === 'connections' ? (
         <Connections
+          open={server}
+          onOpen={setServer}
           onError={fail}
           onCloned={(path) => void addProject(path)}
           awake={layout.awake}
@@ -478,8 +491,8 @@ export function App() {
           <p>{tr('Проекты из WSL лежат в \\\\wsl.localhost, их можно добавить так же.')}</p>
           <div className="actions-row">
             <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
-            <button className="action" onClick={() => setPage('connections')}>{tr('Взять из GitHub или GitLab')}</button>
-            <button className="action" onClick={addIdea}>{tr('Записать идею')}</button>
+            <button className="action" onClick={() => setDialog({ kind: 'add' })}>{tr('Взять из GitHub или GitLab')}</button>
+            <button className="action" onClick={() => addIdea()}>{tr('Записать идею')}</button>
           </div>
         </main>
       ) : (
@@ -495,7 +508,7 @@ export function App() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <button className="action" title={tr('Проект без папки: описание, функционал и задачи')} onClick={addIdea}>{tr('Идея')}</button>
+              <button className="action" title={tr('Проект без папки: описание, функционал и задачи')} onClick={() => addIdea()}>{tr('Идея')}</button>
             </div>
             {tags.length > 0 && (
               <div className="tags" role="group" aria-label={tr('Теги')}>
@@ -573,6 +586,7 @@ export function App() {
                 await giveFolder(selected.id, path)
                 if (staging) setDialog({ kind: 'staging', project: latest.current!.projects.find((p) => p.id === selected.id)! })
               }}
+              onBuild={() => setDialog({ kind: 'build', project: selected })}
               onInstall={() => setDialog({ kind: 'install', project: selected })}
               onError={fail}
             />
@@ -593,6 +607,7 @@ export function App() {
               chat={chats.find((c) => c.projectId === selected.id)}
               onPatch={(patch) => patchProject(selected.id, () => patch)}
               onSend={(prompt, mode, server) => sendChat(selected, prompt, mode, server)}
+              onServerKey={(s) => openConnections({ server: s, askKey: true })}
               onStaging={(remove) => setDialog({ kind: remove ? 'unstage' : 'staging', project: selected })}
               onReset={() => window.prorab.resetChat(selected.id).then(() => setChats((old) => old.filter((c) => c.projectId !== selected.id)), fail)}
               groups={store.groups.filter((g) => g.projectIds.includes(selected.id))}
@@ -609,6 +624,9 @@ export function App() {
       {dialog?.kind === 'settings' && (
         <SettingsForm
           store={store}
+          update={version}
+          onFound={setVersion}
+          onUpdate={() => setDialog({ kind: 'update' })}
           onClose={() => setDialog(null)}
           onSave={async (language, projectsDir, view, foreign) => {
             await update((old) => ({ ...switchLanguage(old, language), projectsDir, view: { ...old.view, ...view } }))
@@ -621,6 +639,27 @@ export function App() {
           }}
         />
       )}
+      {dialog?.kind === 'add' && (
+        <AddForm
+          taken={projects.filter((p) => p.path || !p.placed).map((p) => p.repo)}
+          onClose={() => setDialog(null)}
+          onFolder={() => { setDialog(null); void addProject() }}
+          onIdea={addIdea}
+          onConnect={() => openConnections()}
+          onCloned={(path) => { setDialog(null); void addProject(path) }}
+        />
+      )}
+      {dialog?.kind === 'build' && (
+        <BuildForm
+          project={dialog.project}
+          onClose={() => setDialog(null)}
+          onError={fail}
+          onFolder={async (path, staging) => {
+            await giveFolder(dialog.project.id, path)
+            setDialog(staging ? { kind: 'staging', project: latest.current!.projects.find((p) => p.id === dialog.project.id)! } : null)
+          }}
+        />
+      )}
       {dialog?.kind === 'project' && (
         <ProjectForm
           {...dialog}
@@ -628,7 +667,9 @@ export function App() {
           knownTags={[...new Set(projects.flatMap((p) => p.tags))]}
           onClose={() => setDialog(null)}
           tools={store.tools}
-          onSave={async (project, tools) => {
+          taken={projects.filter((p) => p.id !== dialog.project.id).map((p) => p.repo)}
+          onConnect={() => openConnections()}
+          onSave={async (project, tools, build) => {
             const first = project.folderId === IDEAS && !folders.some((f) => f.id === IDEAS)
             // Прежние идеи без папки переезжают туда же
             const others = first ? projects.map((p) => (!p.placed && !p.folderId ? { ...p, folderId: IDEAS } : p)) : projects
@@ -638,7 +679,7 @@ export function App() {
             // Свои программы, которые больше никому не нужны, забываем
             await save({ ...store, folders: first ? [...folders, ideasFolder()] : folders, projects: next, tools: tools.filter((t) => next.some((p) => p.needs?.includes(t.id))) })
             if (dialog.isNew) reveal(project)
-            setDialog(null)
+            setDialog(build ? { kind: 'build', project } : null)
           }}
           onRemove={async () => {
             for (const r of runs) if (r.projectId === dialog.project.id && r.running) await window.prorab.stop(r.projectId, r.command)

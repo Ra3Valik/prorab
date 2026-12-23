@@ -4,7 +4,7 @@ import { getLanguage, tr } from '../shared/i18n.ts'
 import type { Idea, Project } from '../shared/types'
 import { explainClaude, launchClaude } from './claude.ts'
 import { lastCommits } from './git.ts'
-import { cleanSvg } from './logo.ts'
+import { cleanSvg, cleanText } from './logo.ts'
 import { inspect, json, SKIP } from './inspect.ts'
 import { collectFacts } from './links.ts'
 import { killTree } from './runner.ts'
@@ -147,17 +147,21 @@ Return ONLY the text of the comment. ${DATA}\n\n${JSON.stringify({ project: proj
   return clean
 }
 
-/** Рисует картинку проекта в SVG. logo это data-адрес логотипа, который уже есть в проекте */
-export async function drawLogo(ask: Ask, project: Project, logo: string | null, wish: string): Promise<string> {
+/** Рисует картинку проекта в SVG или символами. logo это data-адрес логотипа, который уже есть в проекте */
+export async function drawLogo(ask: Ask, project: Project, logo: string | null, wish: string, text = false): Promise<string> {
   const [, kind, data = ''] = logo?.match(/^data:image\/(png|svg\+xml);base64,([\w+/=]+)$/) ?? []
   const svg = kind === 'svg+xml' ? Buffer.from(data, 'base64').toString('utf8').slice(0, 20_000) : undefined
+  const what = text ? 'ASCII art' : 'one SVG'
+  const style = text
+    ? `like the logos that neofetch prints in a terminal. At most 24 columns and 11 lines, printable ASCII characters only, no tabs. Draw one clear silhouette with outlines made of _ | / \\ - . ' ( ) and a few # for filled parts, keep it symmetrical where the object is, and check that the columns line up in a monospaced font. No words or captions.`
+    : `like the logos in a Linux terminal fetch tool. viewBox="0 0 160 160", flat shapes, bold strokes, at most 30 elements, two or three colours that read well on the dark background #2d3235, transparent background, a margin of 8 units. No text, gradients, filters, images, scripts, styles or external links.`
   const answer = await ask(
-    `Draw a logo for the software project described below as one SVG. ${logo ? `Base it on the project's existing logo ${svg ? 'given in "logo"' : 'in the image'}: keep its idea and main colours, but redraw it in the style described here.` : 'The project has no logo, so invent a simple recognisable symbol from its name and purpose.'}
-Style: like the logos in a Linux terminal fetch tool. viewBox="0 0 160 160", flat shapes, bold strokes, at most 30 elements, two or three colours that read well on the dark background #2d3235, transparent background, a margin of 8 units. No text, gradients, filters, images, scripts, styles or external links. Follow "wish" if it describes the picture.
-Return ONLY the SVG code. ${DATA}\n\n${JSON.stringify({ name: project.name, description: project.description, features: project.features.slice(0, 1500), tags: project.tags, wish: wish.slice(0, 300), ...(svg && { logo: svg }) })}`,
+    `Draw a logo for the software project described below as ${what}. ${logo ? `Base it on the project's existing logo ${svg ? 'given in "logo"' : 'in the image'}: keep its idea${text ? '' : ' and main colours'}, but redraw it in the style described here.` : 'The project has no logo, so invent a simple recognisable symbol from its name and purpose.'}
+Style: ${style} Follow "wish" if it describes the picture.
+Return ONLY the ${text ? 'drawing inside a \`\`\` code block' : 'SVG code'}. ${DATA}\n\n${JSON.stringify({ name: project.name, description: project.description, features: project.features.slice(0, 1500), tags: project.tags, wish: wish.slice(0, 300), ...(svg && { logo: svg }) })}`,
     kind === 'png' ? data : undefined,
   )
-  const art = cleanSvg(answer)
+  const art = text ? cleanText(answer) : cleanSvg(answer)
   if (!art) throw bad()
   return art
 }

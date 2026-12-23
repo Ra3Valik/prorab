@@ -29,17 +29,17 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Live output.** Every command has its own log, exit status and a link to the local server once it is listening.
 - **Tests** in one click.
 - **Unfinished work at a glance.** The list shows which projects have uncommitted changes or commits you have not pushed.
-- **Tasks** with due dates in every project, and one list of everything that is due.
-- **Asana.** Link a project to Asana, and its open tasks appear next to your own. Completing one here completes it in Asana, unless you turn that off. Claude can draft a comment for a task, and you send it.
-- **Project ideas.** Write down a description, key features and tasks before there is any code. When you are ready, Prorab creates the folder, the README and a GitHub or GitLab repository.
+- **Tasks** with due dates in every project, and one list for all projects. Sort by date or name, search, and hide completed ones.
+- **Asana.** Link a project to Asana, and its open tasks appear next to your own. Completing one here completes it in Asana, unless you turn that off. You can remove a task from Prorab only. Claude can draft a comment for a task, and you send it.
+- **Project ideas.** Write down a description, key features and tasks before there is any code. When you are ready, Prorab creates the folder, the README and a GitHub or GitLab repository. An idea can also start from a repository you already have.
 - **Local pipelines.** Run GitHub Actions and GitLab CI in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker. Image builds can be tried without pushing them.
 - **Claude Code in a project.** Write a prompt, choose whether Claude may only read, edit files or also run commands, and follow the work. When Claude needs to run a command, Prorab shows it and asks you. The same conversation can be continued in a terminal. Requires [Claude Code](https://claude.com/claude-code).
-- **Project pictures.** Use the logo from the project, your own file, or let Claude draw one in place of the crane.
+- **Project pictures.** Use the logo from the project, your own file, or let Claude draw one in colour or with text characters in place of the crane.
 - **Suggestions from Claude.** Translate project descriptions, draft a README, get a list of next tasks or develop an idea. Works through Claude Code or with your own Claude API key.
 - **Sync between devices.** Projects, folders, ideas, tasks and groups follow you to every computer through your own free [Supabase](https://supabase.com) project. On a new computer one button clones a project and shows what its README says about installation.
 - **Links between projects.** Group the parts of one system, start them together and get a diagram of what depends on what. Prorab finds links in `.env.example`, Compose files and packages, and Claude Code can add the rest.
 - **Dependencies.** See whether Docker, OSPanel or any other program a project needs is running, and start it from the project card.
-- **Git accounts.** Connect several GitHub and GitLab accounts, including self-hosted GitLab, and clone a repository straight into Prorab.
+- **Git accounts.** Connect several GitHub and GitLab accounts, including self-hosted GitLab, and add a project straight from the list of your repositories.
 - **SSH.** Servers come from your `~/.ssh/config`. Check that you can log in, add a server or create a key.
 - **Git health.** See the git version and identity in Windows and every WSL distribution. Change the identity, and test that commits and pushes work in each of them without sending anything.
 - **WSL.** Projects under `\\wsl.localhost` run inside their own distribution.
@@ -110,7 +110,7 @@ The builds are not code-signed yet. Windows SmartScreen may show a warning: choo
 
 Prorab is developed on Windows. The Linux and macOS versions are new and less tested; Claude Code cannot be opened in a terminal from them yet.
 
-When a new version is out, a button appears in the title bar. On Windows and in the AppImage it downloads and installs the update, elsewhere it opens the release page.
+When a new version is out, a button appears in the title bar. You can also check in the settings. On Windows and in the AppImage it downloads and installs the update, elsewhere it opens the release page.
 
 ## Development
 

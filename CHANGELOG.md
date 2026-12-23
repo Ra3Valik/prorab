@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.0
+
+- Add a project right from your GitHub or GitLab: Add project now offers a folder, your repositories or a new idea.
+- An idea can have a repository from the start: create a new one or take one you already have, and download it later.
+- Tasks: sort by date or by name, search, and show or hide completed ones. Completed tasks are always last, the most recent first.
+- Remove a single Asana task from Prorab only. It stays in Asana and does not come back after a refresh.
+- Claude can draw the project picture with text characters, like the crane.
+- When a staging deployment fails, hand it to Claude with one button. Claude gets the output and read-only access to the server.
+- Check for updates and update from the settings. Prorab now checks every hour instead of every six.
+- Back from a server page leads to Connections, not to the projects.
+- Finding a site on Alwaysdata offers to connect the API key first, and a server without sites says so.
+- Fixed crooked icons of pinned projects in the compact list.
+
 ## 0.14.0
 
 - Replace the crane on a project card: take the logo from the project, choose a file or let Claude draw one.

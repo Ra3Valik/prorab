@@ -11,7 +11,8 @@ const readOnly = new Set<string>()
 const accesses = new Map<string, ServerAccess>()
 
 /** Готовит запрос из другой вкладки. Начатый текст не теряем */
-export function prepare(projectId: string, prompt: string, mode: ChatMode) {
+export function prepare(projectId: string, prompt: string, mode: ChatMode, server?: ServerAccess) {
+  if (server) accesses.set(projectId, server)
   const old = drafts.get(projectId)?.trim()
   drafts.set(projectId, old && !old.includes(prompt) ? `${old}\n\n${prompt}` : prompt)
   lastMode = mode

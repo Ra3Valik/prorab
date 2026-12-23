@@ -29,10 +29,10 @@ export type Project = {
   repo: string
   staging: Staging | null
   /** Проект в Asana, откуда берутся задачи. mine: только назначенные мне */
-  asana: { id: string; name: string; mine: boolean; /** Не закрывать задачи в Asana, когда они сделаны здесь */ keep?: boolean } | null
+  asana: { id: string; name: string; mine: boolean; /** Не закрывать задачи в Asana, когда они сделаны здесь */ keep?: boolean; /** Задачи, которые убрали только из Prorab */ hidden?: string[] } | null
   /** Описание на других языках, чтобы не переводить его второй раз */
   descriptions?: Partial<Record<Language, string>>
-  /** Своя картинка вместо крана, data:image/… */
+  /** Своя картинка вместо крана: data:image/… или text: и рисунок символами */
   art?: string
 }
 
@@ -44,7 +44,7 @@ export type StagingPlan = { kind: 'compose' | 'dockerfile' | 'node' | 'build' | 
 export type StagingServer = { memory: number; disk: number; port: number; env: boolean; /** Почему выкатить нельзя. install: можно ли поставить Compose кнопкой */ problem?: { text: string; install: boolean } }
 
 /** due в формате ГГГГ-ММ-ДД */
-export type Task = { id: string; title: string; done: boolean; due: string | null; /** id в Asana, если задача оттуда */ asana?: string }
+export type Task = { id: string; title: string; done: boolean; due: string | null; /** Когда сделана. Нет у сделанных до 0.15 */ doneAt?: string; /** id в Asana, если задача оттуда */ asana?: string }
 export type AsanaProject = { id: string; name: string; workspace: string }
 export type AsanaTask = { id: string; title: string; due: string | null }
 
@@ -83,8 +83,11 @@ export type View = {
   tray: boolean
   /** Кто будит базу Supabase: ssh:<сервер>, задание в Claude или сам пользователь. Пусто: никто */
   awake: '' | 'claude' | 'own' | `ssh:${string}`
+  /** Порядок задач. Сделанные всегда в конце */
+  tasks: 'date' | 'name'
+  hideDone: boolean
 }
-export const DEFAULT_VIEW: View = { start: '', side: 'full', list: 0, top: 0, commands: 0, full: '', tray: true, awake: '' }
+export const DEFAULT_VIEW: View = { start: '', side: 'full', list: 0, top: 0, commands: 0, full: '', tray: true, awake: '', tasks: 'date', hideDone: false }
 
 export type Command = {
   kind: 'setup' | 'start' | 'test' | 'pipeline' | 'staging' | 'other'
@@ -214,14 +217,16 @@ export type Api = {
   /** Логотип, который лежит в самом проекте */
   projectLogo(projectId: string): Promise<string | null>
   pickLogo(): Promise<string | null>
-  drawLogo(projectId: string, logo: string | null, wish: string): Promise<string>
+  /** text: рисовать символами, как кран */
+  drawLogo(projectId: string, logo: string | null, wish: string, text: boolean): Promise<string>
   findSites(alias: string): Promise<Site[]>
   /** Ежедневный запрос к Supabase в crontab сервера */
   setCron(alias: string, on: boolean): Promise<void>
   /** Текст задания для Claude с тем же запросом */
   pingTask(): Promise<string>
   /** Новая версия Prorab или null */
-  checkUpdate(): Promise<string | null>
+  /** loud: проверку попросил пользователь, и об ошибке надо сказать */
+  checkUpdate(loud: boolean): Promise<string | null>
   installUpdate(): Promise<void>
   /** Просроченные и отозванные ключи: id аккаунта или имя сервиса и что с ним не так */
   checkAccess(): Promise<Record<string, string>>

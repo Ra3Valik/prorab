@@ -296,8 +296,8 @@ const api: Api = {
     const { filePaths } = await dialog.showOpenDialog(window!, { properties: ['openFile'], filters: [{ name: tr('Картинки'), extensions: ['svg', 'png', 'jpg', 'jpeg'] }] })
     return filePaths[0] ? readLogo(filePaths[0], shrink) : null
   },
-  async drawLogo(projectId, logo, wish) {
-    return drawLogo(ask, findProject(projectId), logo === null ? null : String(logo), String(wish))
+  async drawLogo(projectId, logo, wish, text) {
+    return drawLogo(ask, findProject(projectId), logo === null ? null : String(logo), String(wish), text === true)
   },
   async findSites(alias) {
     if (/\.alwaysdata\.(net|com)$/i.test(listServers().find((s) => s.alias === alias)?.host ?? '')) {

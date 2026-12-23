@@ -9,7 +9,7 @@ import { FindSite } from './FindSite'
 import { ChatTab, prepare } from './ChatTab'
 import { FullButton, Splitter } from './Layout'
 import { TaskList } from './Tasks'
-import { STAGING, type Chat, type ChatMode, type Command, type Containers, type Folder, type GitState, type Group, type Inspection, type Ping, type Project, type Run, type ServerAccess, type Service, type Task, type ToolStatus, type View } from '../../shared/types'
+import { STAGING, type Chat, type ChatMode, type Command, type Containers, type Folder, type GitState, type Group, type Inspection, type Ping, type Project, type Run, type ServerAccess, type Server, type Service, type Task, type ToolStatus, type View } from '../../shared/types'
 
 /** Что не закоммичено и не отправлено. Пустая строка, если всё на сервере */
 export const gitText = ({ changed, ahead, behind }: GitState) =>
@@ -175,6 +175,7 @@ export function ProjectView(props: {
   onStaging(remove: boolean): void
   onReset(): void
   onPatch(patch: Partial<Project>): Promise<unknown>
+  onServerKey(server: Server): void
   git: GitState | undefined
   onTasks(tasks: Task[]): void
   onAsana(asana: Project['asana']): Promise<void>
@@ -224,8 +225,8 @@ export function ProjectView(props: {
 
   const markdown = markdownOf(onError)
   /** Готовит запрос для Claude. Отправляет его пользователь */
-  const askClaude = (prompt: string, mode: ChatMode) => {
-    prepare(project.id, prompt, mode)
+  const askClaude = (prompt: string, mode: ChatMode, server?: ServerAccess) => {
+    prepare(project.id, prompt, mode, server)
     setTab('chat')
   }
 
@@ -329,7 +330,7 @@ export function ProjectView(props: {
                     <button className="link" title={tr('Пускает ли сервер с этого компьютера')} onClick={() => { setLogin('checking'); window.prorab.checkServer(project.staging!.server, false).then(setLogin, (e) => { setLogin(null); onError(e) }) }}>{tr('проверить доступ')}</button>
                   )}</>
               ) : <><button className="link" onClick={() => setFinding(true)}>{tr('найти на сервере')}</button>{found?.branch && <>, <button className="link" onClick={() => props.onStaging(false)}>{tr('создать стейджинг')}</button></>}</>}
-              {finding && <FindSite project={project} onClose={() => setFinding(false)} onPick={async (stagingUrl) => void (await props.onPatch({ stagingUrl }))} />}</dd>
+              {finding && <FindSite project={project} onClose={() => setFinding(false)} onKey={props.onServerKey} onPick={async (stagingUrl) => void (await props.onPatch({ stagingUrl }))} />}</dd>
             {needs.length > 0 && <><dt>{tr('Нужны')}</dt><dd><Needs key={needs.join()} ids={needs} onError={onError} /></dd></>}
             <dt>{tr('На диске')}</dt>
             <dd>
@@ -396,7 +397,7 @@ export function ProjectView(props: {
         </h2>
         <FullButton part="work" view={props.view} onView={props.onView} />
         {tab === 'tasks' ? (
-          <div className="scroll"><TaskList project={project} onAsana={props.onAsana} onChange={props.onTasks} onError={onError} onClaude={(task) => askClaude(tr('Сделай задачу: {title}', { title: task.title }), 'edit')} /></div>
+          <div className="scroll"><TaskList project={project} view={props.view} onView={props.onView} onAsana={props.onAsana} onChange={props.onTasks} onError={onError} onClaude={(task) => askClaude(tr('Сделай задачу: {title}', { title: task.title }), 'edit')} /></div>
         ) : tab === 'chat' ? (
           <ChatTab project={project} chat={props.chat} markdown={markdown} onSend={props.onSend} onReset={props.onReset} onError={onError} />
         ) : tab === 'run' ? (
@@ -434,6 +435,14 @@ export function ProjectView(props: {
                 <>
                   <p><b>{commands.find((c) => c.command === run.command && c.kind === 'staging')?.title ?? run.command}</b> <span className={runTone(run)}>{runStatus(run)}</span>{run.running && run.url && <>, {link(run.url)}</>}</p>
                   <Log key={run.command} run={run} />
+                  {failed && run.command === STAGING && project.staging && (
+                    <div className="fix">
+                      <span>{tr('Выкатка не удалась. Claude сможет смотреть логи на сервере, но менять там ничего не будет.')}</span>
+                      <button className="action" onClick={() => askClaude(tr('Выкатка этого проекта на сервер {server} не удалась. Prorab отправляет туда последний коммит в папку ~/prorab/{name}, собирает его через docker compose и ждёт ответа на порту {port}. Если в проекте нет Dockerfile, Prorab делает его сам, но свой Dockerfile важнее. Найди причину и исправь её в проекте. Если дело в самом сервере, напиши, что на нём сделать. Конец вывода:\n\n{log}', { server: project.staging!.server, name: project.staging!.name, port: project.staging!.port, log: run.log.trim().slice(-3000) }), 'edit', { alias: project.staging!.server, full: false })}>
+                        {tr('Решить с Claude')}
+                      </button>
+                    </div>
+                  )}
                   {failed && run.command !== STAGING && (
                     <div className="fix">
                       <span>{missing ? tr('На компьютере нет программы {name}.', { name: missing }) : tr('Команда завершилась с ошибкой.')}</span>

@@ -9,7 +9,10 @@ type Props = { onError(e: unknown): void; onCloned(path: string): void }
 type CloudProps = Pick<ServicesProps, 'cloud' | 'cloudError' | 'onSync' | 'onCloud' | 'awake' | 'onAwake'>
 type Form = 'account' | 'server' | 'key' | { identity: GitSystem } | { trust: string; prints: string[] }
 
-export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps) {
+/** Открытый сервер. askKey: сразу спросить ключ API */
+export type OpenServer = { server: Server; askKey: boolean }
+
+export function Connections({ onError, onCloned, open, onOpen, ...cloud }: Props & CloudProps & { open: OpenServer | null; onOpen(server: OpenServer | null): void }) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [servers, setServers] = useState<Server[]>([])
   const [keys, setKeys] = useState<SshKey[]>([])
@@ -19,11 +22,9 @@ export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps)
   const [form, setForm] = useState<Form | null>(null)
   const [opened, setOpened] = useState<Account | null>(null)
   const [copied, setCopied] = useState('')
-  const [server, setServer] = useState<Server | null>(null)
-  const [asKey, setAsKey] = useState(false)
   const [withKey, setWithKey] = useState<string[] | null>(null)
   // Список обновляется и после возвращения со страницы сервера, где ключ могли подключить
-  useEffect(() => void window.prorab.hostingKeys().then(setWithKey, () => {}), [server])
+  useEffect(() => void window.prorab.hostingKeys().then(setWithKey, () => {}), [open])
 
   const [access, setAccess] = useState<Record<string, string>>({})
   // Проверяем молча: без сети ошибка здесь ни о чём не говорит
@@ -54,7 +55,7 @@ export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps)
 
   const copy = (key: SshKey) => window.prorab.copy(key.publicKey).then(() => setCopied(key.name), onError)
 
-  if (server) return <ServerView server={server} askKey={asKey} onBack={() => { setServer(null); setAsKey(false) }} onError={onError} />
+  if (open) return <ServerView {...open} onBack={() => onOpen(null)} onError={onError} />
   return (
     <main className="connections">
       <Services onError={onError} access={access} onAccess={loadAccess} {...cloud} />
@@ -95,14 +96,14 @@ export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps)
                   <span>{s.user && `${s.user}@`}{s.host}{s.port !== 22 && `:${s.port}`}</span>
                   {result && <span className={result.text === tr('проверяю…') ? '' : result.ok ? 'good' : 'bad'}>{result.text}</span>}
                 </div>
-                {withKey && !withKey.includes(s.alias) && /\.alwaysdata\.(net|com)$/i.test(s.host) && <button className="action" onClick={() => { setAsKey(true); setServer(s) }}>{tr('Подключить ключ API')}</button>}
+                {withKey && !withKey.includes(s.alias) && /\.alwaysdata\.(net|com)$/i.test(s.host) && <button className="action" onClick={() => onOpen({ server: s, askKey: true })}>{tr('Подключить ключ API')}</button>}
                 {result?.unknown && (
                   <button className="quiet" onClick={() => window.prorab.fingerprints(s.alias).then((prints) => setForm({ trust: s.alias, prints }), onError)}>
                     {tr('Познакомиться')}
                   </button>
                 )}
                 <button className="quiet" onClick={() => void check(s.alias)}>{tr('Проверить')}</button>
-                <button className="action" onClick={() => setServer(s)}>{tr('Открыть')}</button>
+                <button className="action" onClick={() => onOpen({ server: s, askKey: false })}>{tr('Открыть')}</button>
               </li>
             )
           })}

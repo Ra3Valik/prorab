@@ -8,14 +8,14 @@ import { inspect, installGuide, isThin, originUrl, summarize } from '../src/main
 import { createServer } from 'node:http'
 import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros, createRepo, gitState, parseStatus } from '../src/main/git.ts'
 import { cronScript, pingCommand } from '../src/main/cron.ts'
-import { cleanSvg, findLogo, readLogo } from '../src/main/logo.ts'
+import { cleanSvg, cleanText, findLogo, readLogo } from '../src/main/logo.ts'
 import { parseSites } from '../src/main/sites.ts'
 import { findCompose } from '../src/main/compose.ts'
 import { freshPath, joinPath } from '../src/main/exec.ts'
 import { missingProgram } from '../src/shared/log.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { moveProject, ordered, togglePin, byDependencies } from '../src/shared/order.ts'
-import { mergeAsana, newTask, sorted, term } from '../src/shared/tasks.ts'
+import { mark, mergeAsana, newTask, sorted, term } from '../src/shared/tasks.ts'
 import { drawLogo, askApi, checkKey, draftReadme, suggestIdea, suggestTasks, translate } from '../src/main/ai.ts'
 import { applyCloud, merge3, toCloud, type Cloud } from '../src/shared/cloud.ts'
 import { composeFile, planStaging } from '../src/main/staging.ts'
@@ -731,4 +731,28 @@ test('Asana: сделанное здесь остаётся сделанным, 
   const task: Task = { id: 'a', title: 'раз', done: true, due: null, asana: '1' }
   assert.equal(mergeAsana([task], [{ id: '1', title: 'раз', due: null }], true)[0]!.done, true)
   assert.equal(mergeAsana([task], [{ id: '1', title: 'раз', due: null }])[0]!.done, false)
+})
+
+test('задачи: сделанные в конце, по дате завершения или по имени', () => {
+  const t = (id: string, title: string, due: string | null, doneAt?: string): Task => ({ id, title, due, done: !!doneAt, ...(doneAt && { doneAt }) })
+  const list = [t('1', 'Б', null), t('2', 'сделана давно', '2026-01-01', '2026-01-02T00:00:00Z'), t('3', 'А', '2026-05-01'), t('4', 'я сделана вчера', null, '2026-02-02T00:00:00Z'), t('5', 'задача 10', '2026-04-01'), t('6', 'задача 9', '2026-04-01')]
+  const ids = (by: 'date' | 'name') => sorted(list, by).map((x) => x.id).join('')
+  assert.equal(ids('date'), '653142')
+  assert.equal(ids('name'), '316524')
+  assert.ok(mark(list[0]!, true).doneAt)
+  assert.ok(!('doneAt' in mark(list[1]!, false)))
+})
+
+test('Asana: убранная из Prorab задача не возвращается', () => {
+  const incoming = [{ id: '1', title: 'раз', due: null }, { id: '2', title: 'два', due: null }]
+  assert.deepEqual(mergeAsana([], incoming, false, ['1']).map((t) => t.asana), ['2'])
+  const [closed] = mergeAsana([{ id: 'a', title: 'раз', done: false, due: null, asana: '9' }], [])
+  assert.ok(closed!.done && closed!.doneAt)
+})
+
+test('рисунок символами: рамка снимается, лишнее не проходит', () => {
+  assert.equal(cleanText('Вот:\n```\n\n   /\\\n  /  \\\n  ----  \n\n```'), 'text: /\\\n/  \\\n----')
+  assert.equal(cleanText('```\nя\n||\n||\n```'), null)
+  assert.equal(cleanText('одно слово'), null)
+  assert.equal(cleanText(`${'#'.repeat(40)}\n#\n#`), null)
 })

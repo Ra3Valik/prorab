@@ -29,6 +29,17 @@ export function cleanSvg(text: string): string | null {
   return toUrl(svg)
 }
 
+/** Рисунок символами, как кран: только ASCII и небольшой, иначе не влезет в карточку */
+export function cleanText(text: string): string | null {
+  const lines = (text.match(/```[^\n]*\n([\s\S]*?)```/)?.[1] ?? text).replaceAll('\r', '').split('\n').map((l) => l.trimEnd())
+  while (lines.length && !lines[0]) lines.shift()
+  while (lines.length && !lines.at(-1)) lines.pop()
+  const indent = Math.min(...lines.filter(Boolean).map((l) => l.length - l.trimStart().length))
+  const art = lines.map((l) => l.slice(indent))
+  if (art.length < 3 || art.length > 14 || art.some((l) => l.length > 28 || /[^ -~]/.test(l))) return null
+  return `text:${art.join('\n')}`
+}
+
 /** Картинка для карточки. shrink уменьшает растровую до PNG, null значит «не картинка» */
 export async function readLogo(file: string, shrink: (file: string) => string | null): Promise<string> {
   if (/\.svg$/i.test(file)) {

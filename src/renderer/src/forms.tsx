@@ -1,6 +1,7 @@
 import { version } from '../../../package.json'
 import { isBotProject, isForeign, tr, type Language } from '../../shared/i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { RepoPicker, repoLink } from './Repos'
 import type { Folder, Project, Store, Tool, View } from '../../shared/types'
 import { normalizeTelegram, normalizeUrl } from '../../shared/url'
 
@@ -16,6 +17,8 @@ export const errorText = (e: unknown) =>
 export function Modal(props: {
   title: string
   submit: string
+  /** false, пока отправлять нечего */
+  ready?: boolean
   remove?: { label: string; confirm: string; run(): Promise<void> }
   onClose(): void
   onSubmit(): Promise<void>
@@ -50,7 +53,7 @@ export function Modal(props: {
             </button>
           )}
           <button type="button" className="quiet" onClick={() => ref.current?.close()}>{tr('Отмена')}</button>
-          <button className="primary" disabled={busy}>{props.submit}</button>
+          <button className="primary" disabled={busy || props.ready === false}>{props.submit}</button>
         </div>
       </form>
     </dialog>
@@ -65,11 +68,16 @@ export function ProjectForm(props: {
   tools: Tool[]
   summary: string
   onClose(): void
-  onSave(project: Project, tools: Tool[]): Promise<void>
+  /** build: сразу создать репозиторий */
+  onSave(project: Project, tools: Tool[], build: boolean): Promise<void>
+  /** Репозитории, которые уже есть у других проектов */
+  taken: string[]
+  onConnect(): void
   onRemove(): Promise<void>
 }) {
   const [p, setP] = useState(props.project)
   const [newTag, setNewTag] = useState('')
+  const [git, setGit] = useState<'none' | 'new' | 'mine'>(props.project.repo ? 'mine' : 'none')
   const set = (patch: Partial<Project>) => setP((old) => ({ ...old, ...patch }))
   const tags = [...new Set([...TAGS.map((t) => tr(t)), 'api', ...props.knownTags, ...p.tags])]
 
@@ -137,7 +145,8 @@ export function ProjectForm(props: {
           telegram: normalizeTelegram(p.telegram) ?? '',
           commands: [...new Set(commands.split('\n').map((c) => c.trim()).filter(Boolean))],
           trusted: p.trusted && p.path === props.project.path,
-        }, custom)
+          ...(!p.placed && git !== 'mine' && { repo: '' }),
+        }, custom, !p.placed && git === 'new')
       }
     >
       <label>{tr('Название')}<input value={p.name} required pattern=".*\S.*" autoFocus onChange={(e) => set({ name: e.target.value })} /></label>
@@ -148,6 +157,20 @@ export function ProjectForm(props: {
           <textarea rows={6} value={p.features} placeholder={tr('- Вход через Telegram\n- Оплата картой')} onChange={(e) => set({ features: e.target.value })} />
           <small>{tr('Можно в Markdown.')}</small>
         </label>
+      )}
+      {!p.placed && (
+        <div className="field">
+          <label>
+            Git
+            <select value={git} onChange={(e) => setGit(e.target.value as typeof git)}>
+              <option value="none">{tr('Пока без репозитория')}</option>
+              <option value="new">{tr('Создать новый репозиторий')}</option>
+              <option value="mine">{tr('Взять мой репозиторий из GitHub или GitLab')}</option>
+            </select>
+          </label>
+          {git === 'new' && <small>{tr('После сохранения Prorab спросит имя и место. Идея сразу станет проектом с папкой.')}</small>}
+          {git === 'mine' && <RepoPicker value={p.repo} taken={props.taken} onConnect={props.onConnect} onPick={(r) => set({ repo: repoLink(r), name: p.name || r.name.split('/').pop()!, description: p.description || r.description })} />}
+        </div>
       )}
       <div className="assist">
         {!p.placed && (
@@ -324,11 +347,12 @@ export function TrustDialog(props: { project: Project; command: string; onClose(
   )
 }
 
-export function SettingsForm({ store, ...props }: { store: Store; onClose(): void; onSave(language: Language, projectsDir: string, view: Partial<View>, translate: Project[]): Promise<void> }) {
+export function SettingsForm({ store, update, ...props }: { store: Store; /** Версия, до которой можно обновиться */ update: string | null; onFound(version: string | null): void; onUpdate(): void; onClose(): void; onSave(language: Language, projectsDir: string, view: Partial<View>, translate: Project[]): Promise<void> }) {
   const [language, setLanguage] = useState(store.language)
   const [start, setStart] = useState(store.view.start)
   const [tray, setTray] = useState(store.view.tray)
   const [translate, setTranslate] = useState(false)
+  const [check, setCheck] = useState<'wait' | 'latest' | Error | null>(null)
   const [dir, setDir] = useState(store.projectsDir)
   const foreign = store.projects.filter((p) => isForeign((language !== store.language && p.descriptions?.[language]) || p.description, language))
   return (
@@ -365,6 +389,15 @@ export function SettingsForm({ store, ...props }: { store: Store; onClose(): voi
         {tr('Версия {version}', { version })}{' '}
         <button type="button" className="link" onClick={() => void window.prorab.openUrl(`https://github.com/Ra3Valik/prorab/releases/tag/v${version}`)}>{tr('Что нового')}</button>
       </p>
+      <div className="controls">
+        {update ? <button type="button" className="primary" onClick={props.onUpdate}>{tr('Обновить до {version}', { version: update })}</button> : (
+          <button type="button" className="action" disabled={check === 'wait'} onClick={() => { setCheck('wait'); window.prorab.checkUpdate(true).then((v) => { props.onFound(v); setCheck('latest') }, (e) => setCheck(new Error(errorText(e)))) }}>
+            {check === 'wait' ? tr('Проверяю…') : tr('Проверить обновления')}
+          </button>
+        )}
+        {!update && check === 'latest' && <span className="good" role="status">{tr('У вас последняя версия')}</span>}
+        {check instanceof Error && <span className="bad" role="alert">{check.message}</span>}
+      </div>
     </Modal>
   )
 }

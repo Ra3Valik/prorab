@@ -1,5 +1,6 @@
 import { app, shell } from 'electron'
 import electronUpdater from 'electron-updater'
+import { tr } from '../shared/i18n'
 
 const { autoUpdater } = electronUpdater
 const RELEASES = 'https://github.com/Ra3Valik/prorab/releases/latest'
@@ -11,13 +12,17 @@ autoUpdater.autoDownload = false
 autoUpdater.autoInstallOnAppQuit = false
 autoUpdater.logger = null
 
-/** Версия новее установленной или null. Без сети и при разработке тоже null */
-export async function checkUpdate(): Promise<string | null> {
-  if (!app.isPackaged) return null
+/** Версия новее установленной или null. loud: проверку попросил пользователь, тогда ошибку не прячем */
+export async function checkUpdate(loud: boolean): Promise<string | null> {
+  if (!app.isPackaged) {
+    if (loud) throw new Error(tr('Это сборка для разработки, она не обновляется'))
+    return null
+  }
   try {
     const result = await autoUpdater.checkForUpdates()
     return result?.isUpdateAvailable ? result.updateInfo.version : null
   } catch {
+    if (loud) throw new Error(tr('Не получилось проверить обновления. Проверьте интернет и попробуйте ещё раз'))
     // Проверка идёт сама по себе, ошибка сети никого не должна отвлекать
     return null
   }
