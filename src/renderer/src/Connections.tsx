@@ -3,12 +3,13 @@ import { useEffect, useState } from 'react'
 import type { Account, AccountKind, GitCheck, GitSystem, Ping, Repo, Server, SshKey } from '../../shared/types'
 import { Modal } from './forms'
 import { ServerView } from './ServerView'
-import { Services } from './Services'
+import { Services, type ServicesProps } from './Services'
 
 type Props = { onError(e: unknown): void; onCloned(path: string): void }
+type CloudProps = Pick<ServicesProps, 'cloud' | 'cloudError' | 'onSync' | 'onCloud'>
 type Form = 'account' | 'server' | 'key' | { identity: GitSystem } | { trust: string; prints: string[] }
 
-export function Connections({ onError, onCloned }: Props) {
+export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [servers, setServers] = useState<Server[]>([])
   const [keys, setKeys] = useState<SshKey[]>([])
@@ -48,6 +49,7 @@ export function Connections({ onError, onCloned }: Props) {
   if (server) return <ServerView server={server} onBack={() => setServer(null)} onError={onError} />
   return (
     <main className="connections">
+      <Services onError={onError} {...cloud} />
       <section className="tile wide">
         <h2>{tr('Аккаунты git')}</h2>
         {accounts.length === 0 && <p>{tr('Подключите GitHub или GitLab, чтобы выбирать репозитории из списка. Сами проекты без вас не добавятся.')}</p>}
@@ -136,8 +138,6 @@ export function Connections({ onError, onCloned }: Props) {
           })}
         </ul>
       </section>
-
-      <Services onError={onError} />
 
       {form === 'account' && (
         <AccountForm onError={onError} onClose={() => setForm(null)} onDone={async () => { await loadAccounts(); setForm(null) }} />

@@ -71,6 +71,24 @@ export function originUrl(config: string): string | null {
   return clean.href.replace(/\.git$/, '')
 }
 
+export const originOf = async (path: string) => originUrl(await read(join(path, '.git', 'config')))
+
+/** Разделы README о том, как поставить и запустить проект */
+export function installGuide(readme: string): string {
+  const out: string[] = []
+  let level = 0
+  let code = false
+  for (const line of readme.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) code = !code
+    const [, marks, title] = (!code && line.match(/^(#{1,6})\s+(.+)/)) || []
+    if (marks && (!level || marks.length <= level)) {
+      level = /install|set ?up|getting started|quick ?start|running|development|установ|настройк|запуск|запустить|разработк|быстрый старт/i.test(title!) ? marks.length : 0
+    }
+    if (level) out.push(line)
+  }
+  return out.join('\n').trim().slice(0, 8000)
+}
+
 const NODE_STACK: [string, string][] = [
   ['electron', 'Electron'],
   ['next', 'Next.js'],
@@ -112,7 +130,7 @@ async function nestedStack(dir: string): Promise<string[]> {
 export async function inspect(path: string): Promise<Inspection> {
   const result: Inspection = {
     exists: false, readme: null, stack: [], tags: [], description: '', branch: null, remote: null,
-    telegram: '', envMissing: false, commands: [], needs: [], summary: '',
+    telegram: '', envMissing: false, commands: [], needs: [], summary: '', install: '',
   }
   let files: string[]
   let dirs: string[]
@@ -136,6 +154,7 @@ export async function inspect(path: string): Promise<Inspection> {
   if (readmeName) result.readme = { file: readmeName, text: readme, thin: isThin(readme) }
   result.branch = head.match(/^ref: refs\/heads\/(.+)/)?.[1]?.trim() ?? null
   result.remote = originUrl(config)
+  result.install = installGuide(readme)
 
   const pkg = json(pkgText)
   const nested = await Promise.all(dirs.filter((d) => !SKIP.test(d)).slice(0, 40).map((d) => nestedStack(join(path, d))))

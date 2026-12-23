@@ -78,16 +78,17 @@ const tokenEnv = (c: Credentials) => ({
 })
 
 /** Клонирует в parent/<имя> */
-export async function cloneRepo(c: Credentials, repoUrl: string, parent: string): Promise<string> {
-  if (!repoUrl.startsWith(`${c.base}/`)) throw new Error(tr('Репозиторий с другого сервера'))
+export async function cloneRepo(c: Credentials | null, repoUrl: string, parent: string): Promise<string> {
+  if (c ? !repoUrl.startsWith(`${c.base}/`) : !/^https?:\/\//.test(repoUrl)) throw new Error(tr('Репозиторий с другого сервера'))
   const name = repoUrl.split('/').pop()!.replace(/\.git$/, '')
   if (!/^[\w.-]+$/.test(name) || /^\.+$/.test(name)) throw new Error(tr('Неподходящее имя репозитория'))
   const target = join(parent, name)
   if (existsSync(target)) throw new Error(tr('Папка {path} уже есть. Добавьте её как локальный проект', { path: target }))
   const { code, err } = await exec('git', ['clone', '--', repoUrl, target], {
     timeout: 30 * 60_000,
-    env: tokenEnv(c),
+    env: c ? tokenEnv(c) : QUIET,
   })
+  if (code !== 0 && !c && /Username|Authentication|not found|prompts/i.test(err)) throw new Error(tr('Репозиторий не открылся без входа. Подключите аккаунт в «Подключениях» и попробуйте снова'))
   if (code !== 0) throw new Error(err.trim().split('\n').pop() || tr('Не удалось клонировать'))
   return target
 }

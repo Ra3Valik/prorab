@@ -279,6 +279,8 @@ export async function newProject(path: string, folderId: string | null): Promise
       needs: found.needs,
       tasks: [],
       features: '',
+      placed: true,
+      repo: found.remote ?? '',
     },
   }
 }

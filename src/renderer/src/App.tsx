@@ -2,8 +2,10 @@ import { moveProject, ordered, togglePin } from '../../shared/order'
 import { languageOf, setLanguage, switchLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { byDependencies } from '../../shared/order'
-import type { Chat, ChatMode, Folder, GitState, Group, Project, Run, Store, Task } from '../../shared/types'
+import { applyCloud, same, toCloud, type Cloud } from '../../shared/cloud'
+import type { Chat, ChatMode, CloudAccount, Folder, GitState, Group, Project, Run, Store, Task } from '../../shared/types'
 import { Connections } from './Connections'
+import { InstallForm } from './InstallForm'
 import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
 import { Links, newProject } from './Links'
 import { IdeaView } from './IdeaView'
@@ -11,7 +13,7 @@ import { gitText, markdownOf, ProjectView } from './ProjectView'
 import { TasksPage } from './Tasks'
 
 type Start = { project: Project; command: string }
-type Dialog = { kind: 'group'; items: Start[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
+type Dialog = { kind: 'install'; project: Project } | { kind: 'installed'; project: Project; guide: string; setup: string | null } | { kind: 'group'; items: Start[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -56,11 +58,16 @@ export function App() {
   const [chats, setChats] = useState<Chat[]>([])
   const [git, setGit] = useState<Record<string, GitState>>({})
   const search = useRef<HTMLInputElement>(null)
+  const latest = useRef<Store | null>(null)
+  const [cloud, setCloud] = useState<CloudAccount | null>(null)
+  const [cloudError, setCloudError] = useState('')
+  const sync = useRef({ busy: false, again: false, sent: null as Cloud | null })
 
   const fail = (e: unknown) => setError(errorText(e))
 
   useEffect(() => {
-    window.prorab.load().then(setStore, fail)
+    window.prorab.load().then((s) => { latest.current = s; setStore(s) }, fail)
+    window.prorab.cloudAccount().then(setCloud, fail)
     window.prorab.runs().then(setRuns, fail)
     window.prorab.chats().then(setChats, fail)
     const offRun = window.prorab.onRun((run) =>
@@ -95,15 +102,69 @@ export function App() {
     save(moveProject(store!, view, id, target, index(id) < index(target))).catch(fail)
   }
 
-  const latest = useRef<Store | null>(null)
-  latest.current = store
+  /** Самый свежий список, в том числе ещё не записанный: на него опираются изменения, идущие одновременно */
   async function save(next: Store) {
-    await window.prorab.save(next)
+    const before = latest.current
     latest.current = next
-    setStore(next)
+    try {
+      await window.prorab.save(next)
+    } catch (e) {
+      if (latest.current === next) latest.current = before
+      throw e
+    }
+    setStore(latest.current)
   }
   /** Для долгих дел: пока шёл анализ, список проектов могли изменить */
   const update = (change: (old: Store) => Store) => save(change(latest.current!))
+
+  /** Забирает чужие изменения, вносит их в свой список и отправляет свои */
+  async function syncNow() {
+    const state = sync.current
+    if (state.busy) return void (state.again = true)
+    state.busy = true
+    try {
+      // Не вышло отправить, значит, другое устройство успело раньше: повторяем с его изменениями
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const { base, remote, rev, repos } = await window.prorab.cloudPull()
+        const old = latest.current!
+        const own = { ...old, projects: old.projects.map((p) => (repos[p.id] ? { ...p, repo: repos[p.id]! } : p)) }
+        const next = remote ? applyCloud(own, base, remote) : own
+        if (!same(next, old)) await save(next)
+        const data = toCloud(latest.current!)
+        if (!(await window.prorab.cloudPush(data, remote, rev))) continue
+        state.sent = data
+        break
+      }
+      setCloudError('')
+    } catch (e) {
+      setCloudError(errorText(e))
+    } finally {
+      state.busy = false
+      window.prorab.cloudAccount().then(setCloud, fail)
+      if (state.again) {
+        state.again = false
+        void syncNow()
+      }
+    }
+  }
+
+  const online = !!store && !!cloud
+  useEffect(() => {
+    if (!online) return
+    void syncNow()
+    const timer = setInterval(() => void syncNow(), 5 * 60_000)
+    const onFocus = () => void syncNow()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [online])
+  useEffect(() => {
+    if (!online || (sync.current.sent && same(sync.current.sent, toCloud(store!)))) return
+    const timer = setTimeout(() => void syncNow(), 3000)
+    return () => clearTimeout(timer)
+  }, [online, store])
 
   function sendChat(project: Project, prompt: string, mode: ChatMode) {
     if (!project.trusted) return setDialog({ kind: 'trust', project, command: 'claude', run: (p) => sendChat(p, prompt, mode) })
@@ -147,7 +208,7 @@ export function App() {
   function addIdea() {
     const project: Project = {
       id: crypto.randomUUID(), name: '', description: '', path: '', folderId, tags: [], localUrl: '', stagingUrl: '',
-      telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '',
+      telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', placed: false, repo: '',
     }
     setDialog({ kind: 'project', project, isNew: true, summary: '' })
   }
@@ -159,7 +220,7 @@ export function App() {
     const { project: found } = await newProject(path, null)
     await update((old) => ({
       ...old,
-      projects: old.projects.map((p) => (p.id === id ? { ...p, path, tags: [...new Set([...p.tags, ...found.tags])], needs: found.needs, telegram: p.telegram || found.telegram, description: p.description || found.description } : p)),
+      projects: old.projects.map((p) => (p.id === id ? { ...p, path, placed: true, repo: found.repo || p.repo, tags: [...new Set([...p.tags, ...found.tags])], needs: found.needs, telegram: p.telegram || found.telegram, description: p.description || found.description } : p)),
     }))
   }
 
@@ -196,6 +257,12 @@ export function App() {
         return setError(tr('Эта папка уже добавлена: {name}', { name: known.name }))
       }
       const { project, summary } = await newProject(path, folderId)
+      // Этот репозиторий уже известен с другого устройства, второй раз его не заводим
+      const away = projects.find((p) => p.placed && !p.path && p.repo && p.repo.toLowerCase() === project.repo.toLowerCase())
+      if (away) {
+        await giveFolder(away.id, path)
+        return reveal(away)
+      }
       setDialog({ kind: 'project', project, isNew: true, summary })
     } catch (e) {
       fail(e)
@@ -297,7 +364,7 @@ export function App() {
         )}
         <button className="quiet" aria-pressed={page === 'tasks'} onClick={() => setPage(page === 'tasks' ? 'projects' : 'tasks')}>{tr('Задачи')}</button>
         <button className="quiet" aria-pressed={page === 'links'} onClick={() => { setLinkGroup(null); setPage(page === 'links' ? 'projects' : 'links') }}>{tr('Связи')}</button>
-        <button className="quiet" aria-pressed={page === 'connections'} onClick={() => setPage(page === 'connections' ? 'projects' : 'connections')}>{tr('Подключения')}</button>
+        <button className="quiet" aria-pressed={page === 'connections'} title={cloudError && tr('Синхронизация не удалась: {error}', { error: cloudError })} onClick={() => setPage(page === 'connections' ? 'projects' : 'connections')}>{tr('Подключения')}{cloudError && <span className="bad"> !</span>}</button>
         <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
         <button className="quiet" aria-label={tr('Настройки')} title={tr('Настройки')} onClick={() => setDialog({ kind: 'settings' })}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -333,7 +400,14 @@ export function App() {
           }
         />
       ) : page === 'connections' ? (
-        <Connections onError={fail} onCloned={(path) => void addProject(path)} />
+        <Connections
+          onError={fail}
+          onCloned={(path) => void addProject(path)}
+          cloud={cloud}
+          cloudError={cloudError}
+          onSync={syncNow}
+          onCloud={async () => { sync.current.sent = null; setCloudError(''); setCloud(await window.prorab.cloudAccount()) }}
+        />
       ) : projects.length === 0 ? (
         <main className="tile welcome">
           <h1>{tr('Пока пусто')}</h1>
@@ -389,7 +463,7 @@ export function App() {
                       {git[p.id] && gitText(git[p.id]!) && (
                         <i title={gitText(git[p.id]!)}>{git[p.id]!.ahead > 0 && `↑${git[p.id]!.ahead} `}{git[p.id]!.changed > 0 && `●${git[p.id]!.changed}`}</i>
                       )}
-                      {!p.path && <em className="idea">{tr('идея')}</em>}
+                      {!p.placed ? <em className="idea">{tr('идея')}</em> : !p.path && <em className="away">{tr('не здесь')}</em>}
                       {chats.some((c) => c.projectId === p.id && c.running) && <em className="ai">claude</em>}
                       {runs.some((r) => r.projectId === p.id && r.running) && <em>{tr('запущен')}</em>}
                     </span>
@@ -425,6 +499,7 @@ export function App() {
               onEdit={() => setDialog({ kind: 'project', project: selected, isNew: false, summary: '' })}
               onTasks={(tasks) => setTasks(selected.id, tasks)}
               onFolder={(path) => giveFolder(selected.id, path)}
+              onInstall={() => setDialog({ kind: 'install', project: selected })}
               onError={fail}
             />
           ) : selected ? (
@@ -455,10 +530,11 @@ export function App() {
       {dialog?.kind === 'settings' && (
         <SettingsForm
           language={store.language}
+          projectsDir={store.projectsDir}
           projects={projects}
           onClose={() => setDialog(null)}
-          onSave={async (language, foreign) => {
-            await update((old) => switchLanguage(old, language))
+          onSave={async (language, projectsDir, foreign) => {
+            await update((old) => ({ ...switchLanguage(old, language), projectsDir }))
             if (foreign.length) {
               const texts = await window.prorab.translate(foreign.map((p) => p.description))
               const ready = new Map(foreign.map((p, i) => [p.id, texts[i]!]))
@@ -484,7 +560,7 @@ export function App() {
           }}
           onRemove={async () => {
             for (const r of runs) if (r.projectId === dialog.project.id && r.running) await window.prorab.stop(r.projectId, r.command)
-            await save({ ...store, projects: projects.filter((p) => p.id !== dialog.project.id), groups: store.groups.map((g) => ({ ...g, projectIds: g.projectIds.filter((id) => id !== dialog.project.id) })) })
+            await update((old) => ({ ...old, projects: old.projects.filter((p) => p.id !== dialog.project.id), groups: old.groups.map((g) => ({ ...g, projectIds: g.projectIds.filter((id) => id !== dialog.project.id) })) }))
             setDialog(null)
           }}
         />
@@ -515,6 +591,34 @@ export function App() {
         >
           <p>{tr('Prorab выполнит эти команды с вашими правами. Разрешайте, только если доверяете коду. Для этих проектов вопрос больше не появится.')}</p>
           {dialog.items.map(({ project, command }) => <code key={project.id}>{project.name}: {command}</code>)}
+        </Modal>
+      )}
+      {dialog?.kind === 'install' && (
+        <InstallForm
+          project={dialog.project}
+          dir={store.projectsDir}
+          onClose={() => setDialog(null)}
+          onDone={async (path, dir) => {
+            const { id } = dialog.project
+            await giveFolder(id, path)
+            await update((old) => ({ ...old, projectsDir: old.projectsDir || dir }))
+            const found = await window.prorab.inspect(path)
+            setDialog({ kind: 'installed', project: latest.current!.projects.find((p) => p.id === id)!, guide: found.install, setup: found.commands.find((c) => c.kind === 'setup')?.command ?? null })
+          }}
+        />
+      )}
+      {dialog?.kind === 'installed' && (
+        <Modal
+          title={tr('Проект на месте')}
+          submit={dialog.setup ? tr('Установить зависимости') : tr('Готово')}
+          onClose={() => setDialog(null)}
+          onSubmit={async () => {
+            setDialog(null)
+            if (dialog.setup) void start(dialog.project, dialog.setup)
+          }}
+        >
+          <p>{dialog.guide ? tr('Вот что README говорит об установке:') : tr('В README нет раздела об установке. Посмотрите команды на странице проекта.')}</p>
+          {dialog.guide && <article className="guide">{markdownOf(fail)(dialog.guide)}</article>}
         </Modal>
       )}
       {dialog?.kind === 'act' && (

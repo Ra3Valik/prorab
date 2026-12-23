@@ -34,6 +34,7 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Local pipelines.** Run GitHub Actions and GitLab CI in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker.
 - **Claude Code in a project.** Write a prompt, choose whether Claude may only read, edit files or also run commands, and follow the work. The same conversation can be continued in a terminal. Requires [Claude Code](https://claude.com/claude-code).
 - **Suggestions from Claude.** Translate project descriptions, draft a README, get a list of next tasks or develop an idea. Works through Claude Code or with your own Claude API key.
+- **Sync between devices.** Projects, folders, ideas, tasks and groups follow you to every computer through your own free [Supabase](https://supabase.com) project. On a new computer one button clones a project and shows what its README says about installation.
 - **Links between projects.** Group the parts of one system, start them together and get a diagram of what depends on what. Prorab finds links in `.env.example`, Compose files and packages, and Claude Code can add the rest.
 - **Dependencies.** See whether Docker, OSPanel or any other program a project needs is running, and start it from the project card.
 - **Git accounts.** Connect several GitHub and GitLab accounts, including self-hosted GitLab, and clone a repository straight into Prorab.
@@ -56,6 +57,19 @@ The interface is inspired by Arch Linux tiling setups: folders act as workspaces
 ![Diagram of what depends on what in a group of projects](docs/links.png)
 
 ![Git accounts, servers and SSH keys](docs/connections.png)
+
+### Setting up sync
+
+1. Create a free project at [supabase.com](https://supabase.com/dashboard/projects).
+2. Run [`supabase/schema.sql`](supabase/schema.sql) once in its SQL Editor. Prorab can copy it for you.
+3. In Prorab open **Connections → Cloud**, enter the project address and its public key (`sb_publishable_…` or `anon`), and create an account.
+4. On your other devices log in with the same address, key, email and password.
+
+Supabase pauses free projects that nobody uses for a week. A scheduled job that calls the `prorab_ping` function keeps the project awake:
+
+```bash
+curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/prorab_ping" -H "apikey: $SUPABASE_KEY"
+```
 
 ### Keyboard shortcuts
 
@@ -121,7 +135,7 @@ git push --follow-tags
 - [x] **Git and SSH:** multiple GitHub and GitLab accounts, self-hosted GitLab, SSH keys, servers
 - [x] **Local pipelines:** run GitHub Actions on your own machine
 - [x] **GitLab CI** on your own machine
-- [ ] **Account:** sync between devices, install a project from the cloud
+- [x] **Account:** sync between devices, install a project from the cloud
 - [x] **Tasks and groups:** due dates, progress, running related services together
 - [x] **Project ideas:** start with just a description, key features and tasks, no folder needed. When it is time to build, create the repository right from the idea
 - [x] **Links:** groups of related projects and a dependency diagram, from code or with Claude Code
@@ -137,6 +151,7 @@ git push --follow-tags
 - Commands run with your user's permissions, so Prorab asks for confirmation before the first run in each project.
 - The interface is sandboxed and can only call a fixed set of actions.
 - Access tokens are encrypted by the operating system and stored only on your computer. They are never written to a repository's git config. Private SSH keys are never read.
+- Sync sends project names, descriptions, tags, addresses, tasks, commands and repository links to your Supabase project, where row level security keeps them readable only by your account. Folder paths, tokens, keys and permissions to run commands stay on the computer, and a command that arrives from another device needs your confirmation before it runs.
 - Local pipelines run in containers without access to Docker, your GitHub token or files listed in `.gitignore`. The download of act is verified by checksum.
 - Prompts in a project go to Claude Code with your own account. It can read the project's files and applies your Claude Code settings. What it may change depends on the mode you choose, and actions that would need a confirmation are denied.
 - Opening a server only reads its state. Nothing is restarted without your confirmation. The Alwaysdata API key is encrypted and stays on your computer.

@@ -1,3 +1,4 @@
+import type { Cloud } from './cloud'
 import type { Language } from './i18n'
 
 export type Folder = { id: string; name: string; color: string }
@@ -20,8 +21,12 @@ export type Project = {
   /** Что должно работать до запуска: id программ. null значит «как определил Prorab» */
   needs: string[] | null
   tasks: Task[]
-  /** Основной функционал в Markdown, в первую очередь для идей. У идеи path пустой */
+  /** Основной функционал в Markdown, в первую очередь для идей */
   features: string
+  /** Папка есть хотя бы на одном устройстве. false это идея, а true с пустым path значит «на другом устройстве» */
+  placed: boolean
+  /** Ссылка на репозиторий без логина, чтобы установить проект на другом устройстве */
+  repo: string
 }
 
 /** due в формате ГГГГ-ММ-ДД */
@@ -45,7 +50,8 @@ export type Group = { id: string; name: string; projectIds: string[]; graph: Gra
 /** Закреплённые проекты по спискам: ключ это id папки или 'all'. Порядок задаёт сам массив projects */
 export type Pins = Record<string, string[]>
 
-export type Store = { version: 1; language: Language; folders: Folder[]; projects: Project[]; tools: Tool[]; pins: Pins; groups: Group[] }
+/** projectsDir: куда предлагать ставить проекты, пусто если не выбрано */
+export type Store = { version: 1; language: Language; projectsDir: string; folders: Folder[]; projects: Project[]; tools: Tool[]; pins: Pins; groups: Group[] }
 
 export type Command = {
   kind: 'setup' | 'start' | 'test' | 'pipeline' | 'other'
@@ -89,6 +95,8 @@ export type Inspection = {
   envMissing: boolean
   commands: Command[]
   needs: string[]
+  /** Разделы README об установке и запуске */
+  install: string
   /** Первый содержательный абзац README */
   summary: string
 }
@@ -113,6 +121,10 @@ export type SshKey = { name: string; type: string; comment: string; publicKey: s
 export type GitCheck = Ping & { name: string }
 /** distro пуст у самой системы, у WSL это имя дистрибутива */
 export type GitSystem = { name: string; distro: string | null; version: string; user: string; email: string }
+
+/** at: когда синхронизация удалась в последний раз */
+export type CloudAccount = { url: string; email: string; at: number | null }
+export type CloudLogin = { url: string; key: string; email: string; password: string; create: boolean }
 
 /** Что подключено по ключу */
 export type Services = { claude: boolean }
@@ -167,6 +179,15 @@ export type Api = {
   gitStates(): Promise<Record<string, GitState>>
   /** Спрашивает место, создаёт папку с README, а с аккаунтом и репозиторий. null, если передумали */
   createRepo(projectId: string, options: { name: string; accountId: string | null; isPrivate: boolean }): Promise<{ path: string; warning: string } | null>
+  /** Клонирует проект из облака в dir и возвращает папку */
+  install(projectId: string, dir: string): Promise<string>
+  cloudAccount(): Promise<CloudAccount | null>
+  /** false: нужно подтвердить почту и войти ещё раз */
+  cloudConnect(login: CloudLogin): Promise<boolean>
+  cloudDisconnect(): Promise<void>
+  /** repos: адреса репозиториев местных проектов */
+  cloudPull(): Promise<{ base: Cloud | null; remote: Cloud | null; rev: number; repos: Record<string, string> }>
+  cloudPush(data: Cloud, remote: Cloud | null, rev: number): Promise<boolean>
   checkRemote(projectId: string): Promise<Ping>
   gitSystems(): Promise<GitSystem[]>
   /** Пробный коммит и пробный пуш в проекты этой системы. Ничего не отправляет */

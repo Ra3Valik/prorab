@@ -4,7 +4,7 @@ import type { Account, Folder, Project, Task } from '../../shared/types'
 import { Modal } from './forms'
 import { TaskList } from './Tasks'
 
-/** Проект без папки: описание, основной функционал и задачи */
+/** Проект без папки: идея или проект, который лежит на другом устройстве */
 export function IdeaView(props: {
   project: Project
   folder: Folder | undefined
@@ -12,20 +12,23 @@ export function IdeaView(props: {
   onEdit(): void
   onTasks(tasks: Task[]): void
   onFolder(path: string): Promise<void>
+  onInstall(): void
   onError(e: unknown): void
 }) {
   const { project, onError } = props
+  const away = project.placed
   const [building, setBuilding] = useState(false)
   return (
     <div className="stack">
       <section className="tile fetch idea" style={{ '--c': props.folder?.color } as React.CSSProperties}>
-        <h2>{tr('Идея')}</h2>
+        <h2>{away ? tr('Проект на другом устройстве') : tr('Идея')}</h2>
         <div>
           <h1>{project.name}</h1>
           {project.description && <p>{project.description}</p>}
-          {project.features ? <article>{props.markdown(project.features)}</article> : <p>{tr('Опишите основной функционал кнопкой «Изменить», он попадёт в README, когда начнёте разработку.')}</p>}
+          {away && <p>{project.repo ? project.repo.replace(/^https?:\/\//, '') : tr('У проекта нет репозитория на сервере, поэтому скачать его нельзя. Перенесите папку сами и укажите её здесь.')}</p>}
+          {project.features ? <article>{props.markdown(project.features)}</article> : !away && <p>{tr('Опишите основной функционал кнопкой «Изменить», он попадёт в README, когда начнёте разработку.')}</p>}
           <div className="actions-row">
-            <button className="primary" onClick={() => setBuilding(true)}>{tr('Начать разработку')}</button>
+            {!away ? <button className="primary" onClick={() => setBuilding(true)}>{tr('Начать разработку')}</button> : project.repo && <button className="primary" onClick={props.onInstall}>{tr('Установить')}</button>}
             <button className="action" onClick={() => void window.prorab.pickFolder().then((path) => (path ? props.onFolder(path) : undefined)).catch(onError)}>{tr('Папка уже есть')}</button>
           </div>
         </div>

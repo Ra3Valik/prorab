@@ -7,9 +7,10 @@ import { normalizeUrl } from '../shared/url'
 import { askApi, askCli, checkKey, draftReadme, suggestIdea, suggestTasks, translate, type Ask } from './ai'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
 import { createChats, openTerminal } from './claude'
+import { createCloud } from './cloud'
 import { containers, stopContainers } from './docker'
 import { checkGit, checkRemote, cloneRepo, createRepo, fetchRepos, gitState, gitSystems, setIdentity, wslDistros } from './git'
-import { inspect } from './inspect'
+import { inspect, originOf } from './inspect'
 import { buildGraph, findProjects } from './links'
 import { hasAct, installAct, preparePipeline } from './pipelines'
 import { createRunner, isCompose } from './runner'
@@ -47,6 +48,11 @@ const chats = createChats(
 const hosting = createHosting(() => join(app.getPath('userData'), 'hosting.json'), safeStorage)
 
 const secrets = createSecrets(() => join(app.getPath('userData'), 'secrets.json'), safeStorage)
+
+const cloud = createCloud(() => join(app.getPath('userData'), 'cloud.json'), secrets)
+
+/** Папка для проектов из настроек, с неё начинаются окна выбора */
+const startDir = () => loadStore(storeFile()).store.projectsDir || undefined
 
 const ask: Ask = (prompt) => {
   const key = secrets.get('claude')
@@ -246,6 +252,7 @@ const api: Api = {
   async clone(accountId, url) {
     const result = await dialog.showOpenDialog(window!, {
       title: tr('Куда клонировать'),
+      defaultPath: startDir(),
       buttonLabel: tr('Клонировать сюда'),
       properties: ['openDirectory', 'createDirectory'],
     })
@@ -268,10 +275,34 @@ const api: Api = {
   async createRepo(projectId, { name, accountId, isPrivate }) {
     const { name: title, description, features } = findProject(projectId)
     const account = accountId === null ? null : credentials(accountsFile(), accountId)
-    const result = await dialog.showOpenDialog(window!, { title: tr('Где создать папку проекта'), buttonLabel: tr('Создать здесь'), properties: ['openDirectory', 'createDirectory'] })
+    const result = await dialog.showOpenDialog(window!, { title: tr('Где создать папку проекта'), defaultPath: startDir(), buttonLabel: tr('Создать здесь'), properties: ['openDirectory', 'createDirectory'] })
     if (!result.filePaths[0]) return null
     const readme = [`# ${title}`, description, features && `## ${tr('Основной функционал')}\n\n${features}`].filter(Boolean).join('\n\n')
     return createRepo(account, result.filePaths[0], String(name), isPrivate !== false, `${readme}\n`)
+  },
+  async install(projectId, dir) {
+    const { repo, path } = findProject(projectId)
+    if (path || !repo) throw new Error(tr('Неверный формат данных'))
+    const account = listAccounts(accountsFile()).find((a) => repo.toLowerCase().startsWith(`${a.base}/`.toLowerCase()))
+    return cloneRepo(account ? credentials(accountsFile(), account.id) : null, repo, String(dir))
+  },
+  async cloudAccount() {
+    return cloud.account()
+  },
+  async cloudConnect(login) {
+    return cloud.connect(login)
+  },
+  async cloudDisconnect() {
+    cloud.disconnect()
+  },
+  async cloudPull() {
+    const repos: Record<string, string> = {}
+    const placed = loadStore(storeFile()).store.projects.filter((p) => p.path)
+    const [state] = await Promise.all([cloud.pull(), ...placed.map(async (p) => { repos[p.id] = (await originOf(p.path)) ?? '' })])
+    return { ...state, repos }
+  },
+  async cloudPush(data, remote, rev) {
+    return cloud.push(data, remote, rev)
   },
   async checkRemote(projectId) {
     return checkRemote(findOnDisk(projectId).path)

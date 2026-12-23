@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- Sync projects, folders, ideas, tasks and groups between devices through your own free Supabase project. Changes made on two devices at once are merged.
+- Install a project that you added on another computer: Prorab clones it and shows the installation part of its README.
+- A default folder for projects in the settings.
+
 ## 0.9.0
 
 - Claude can translate project descriptions, write a README draft, suggest tasks and develop an idea. Nothing is saved until you accept it.

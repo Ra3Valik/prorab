@@ -121,8 +121,8 @@ export function ProjectForm(props: {
 
   return (
     <Modal
-      title={p.path ? (props.isNew ? tr('Новый проект') : tr('Изменить проект')) : props.isNew ? tr('Новая идея') : tr('Изменить идею')}
-      submit={!props.isNew ? tr('Сохранить') : p.path ? tr('Добавить проект') : tr('Записать идею')}
+      title={p.placed ? (props.isNew ? tr('Новый проект') : tr('Изменить проект')) : props.isNew ? tr('Новая идея') : tr('Изменить идею')}
+      submit={!props.isNew ? tr('Сохранить') : p.placed ? tr('Добавить проект') : tr('Записать идею')}
       remove={props.isNew ? undefined : { label: tr('Убрать из Prorab'), confirm: tr('Точно убрать? Файлы останутся на диске'), run: props.onRemove }}
       onClose={props.onClose}
       onSubmit={() =>
@@ -142,7 +142,7 @@ export function ProjectForm(props: {
     >
       <label>{tr('Название')}<input value={p.name} required pattern=".*\S.*" autoFocus onChange={(e) => set({ name: e.target.value })} /></label>
       <label>{tr('Описание')}<input value={p.description} onChange={(e) => set({ description: e.target.value })} /></label>
-      {(!p.path || p.features) && (
+      {(!p.placed || p.features) && (
         <label>
           {tr('Основной функционал')}
           <textarea rows={6} value={p.features} placeholder={tr('- Вход через Telegram\n- Оплата картой')} onChange={(e) => set({ features: e.target.value })} />
@@ -150,12 +150,12 @@ export function ProjectForm(props: {
         </label>
       )}
       <div className="assist">
-        {!p.path && (
+        {!p.placed && (
           <button type="button" className="link" disabled={asking} onClick={() => ask(window.prorab.suggestIdea({ name: p.name, description: p.description, features: p.features }))}>
             {asking ? tr('Claude думает…') : p.name || p.description ? tr('Развить идею с Claude') : tr('Придумать идею с Claude')}
           </button>
         )}
-        {p.path && isForeign(p.description) && (
+        {p.placed && isForeign(p.description) && (
           <button type="button" className="link" disabled={asking} onClick={() => ask(window.prorab.translate([p.description]).then(([description]) => ({ description })))}>
             {asking ? tr('Перевожу…') : tr('Перевести описание')}
           </button>
@@ -324,12 +324,13 @@ export function TrustDialog(props: { project: Project; command: string; onClose(
   )
 }
 
-export function SettingsForm(props: { language: Language; projects: Project[]; onClose(): void; onSave(language: Language, translate: Project[]): Promise<void> }) {
+export function SettingsForm(props: { language: Language; projectsDir: string; projects: Project[]; onClose(): void; onSave(language: Language, projectsDir: string, translate: Project[]): Promise<void> }) {
   const [language, setLanguage] = useState(props.language)
   const [translate, setTranslate] = useState(false)
+  const [dir, setDir] = useState(props.projectsDir)
   const foreign = props.projects.filter((p) => isForeign(p.description, language))
   return (
-    <Modal title={tr('Настройки')} submit={tr('Сохранить')} onClose={props.onClose} onSubmit={() => props.onSave(language, translate ? foreign : [])}>
+    <Modal title={tr('Настройки')} submit={tr('Сохранить')} onClose={props.onClose} onSubmit={() => props.onSave(language, dir, translate ? foreign : [])}>
       <label>
         {tr('Язык')}
         <select value={language} autoFocus onChange={(e) => setLanguage(e.target.value as Language)}>
@@ -341,6 +342,15 @@ export function SettingsForm(props: { language: Language; projects: Project[]; o
       {foreign.length > 0 && (
         <label className="check"><input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} />{tr('Перевести описания проектов с Claude ({n})', { n: foreign.length })}</label>
       )}
+      <div className="field">
+        {tr('Папка для проектов')}
+        <div className="path">
+          <code>{dir || tr('не выбрана')}</code>
+          {dir && <button type="button" className="quiet" onClick={() => setDir('')}>{tr('Убрать')}</button>}
+          <button type="button" className="quiet" onClick={() => void window.prorab.pickFolder().then((path) => path && setDir(path))}>{dir ? tr('Выбрать другую') : tr('Выбрать папку')}</button>
+        </div>
+        <small>{tr('Сюда Prorab предложит клонировать и создавать проекты.')}</small>
+      </div>
       <p>
         {tr('Версия {version}', { version })}{' '}
         <button type="button" className="link" onClick={() => void window.prorab.openUrl(`https://github.com/Ra3Valik/prorab/releases/tag/v${version}`)}>{tr('Что нового')}</button>

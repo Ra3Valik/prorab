@@ -4,13 +4,14 @@ import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { inspect, isThin, originUrl, summarize } from '../src/main/inspect.ts'
+import { inspect, installGuide, isThin, originUrl, summarize } from '../src/main/inspect.ts'
 import { createServer } from 'node:http'
 import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros, createRepo, gitState, parseStatus } from '../src/main/git.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { moveProject, ordered, togglePin, byDependencies } from '../src/shared/order.ts'
 import { sorted, term } from '../src/shared/tasks.ts'
 import { askApi, checkKey, draftReadme, suggestIdea, suggestTasks, translate } from '../src/main/ai.ts'
+import { applyCloud, merge3, toCloud, type Cloud } from '../src/shared/cloud.ts'
 import { createSecrets } from '../src/main/secrets.ts'
 import { readEvent } from '../src/main/claude.ts'
 import { itemCommand, parseState } from '../src/main/servers.ts'
@@ -84,7 +85,7 @@ test('старый файл данных без новых полей читае
   writeFileSync(file, JSON.stringify({ version: 1, folders: [], projects: [old] }))
   const { store, backup } = loadStore(file)
   assert.equal(backup, undefined)
-  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '' })
+  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', repo: '', placed: true })
   assert.deepEqual(store.tools, [])
 })
 
@@ -541,4 +542,45 @@ test('ключи сервисов хранятся зашифрованными'
   secrets.set('claude', null)
   assert.deepEqual([secrets.get('claude'), secrets.get('asana')], [null, 'a'])
   assert.throws(() => createSecrets(() => file, { ...crypt, isEncryptionAvailable: () => false }).set('x', 'y'))
+})
+
+test('слияние: правки с двух устройств не теряются', () => {
+  const m = (b: unknown, l: unknown, r: unknown, prefer: 'local' | 'remote' = 'local') => merge3(b, l, r, prefer)
+  assert.deepEqual(m({ a: 1, b: 1 }, { a: 2, b: 1 }, { b: 3, a: 1 }), { a: 2, b: 3 })
+  assert.equal(m(1, 2, 3), 2)
+  assert.equal(m(undefined, 2, 3, 'remote'), 3)
+  const [x, y, z] = ['x', 'y', 'z'].map((id) => ({ id, n: 1 })) as [object, object, object]
+  assert.deepEqual(m([x, y], [x], [x, y]), [x], 'удаление здесь')
+  assert.deepEqual(m([x, y], [x, y], [y]), [y], 'удаление там')
+  assert.deepEqual(m([x, y], [x], [x, { id: 'y', n: 2 }]), [x, { id: 'y', n: 2 }], 'изменённое важнее удаления')
+  assert.deepEqual(m([x], [z, x], [x, y]), [z, x, y], 'добавили на обоих')
+  assert.deepEqual(m([x, y, z], [z, x, y], [x, y, z]), [z, x, y], 'порядок')
+  assert.deepEqual(m(['a', 'b'], ['b'], ['a', 'b', 'c']), ['b', 'c'], 'теги')
+})
+
+test('облако: пути и доверие остаются на компьютере', () => {
+  const p = (id: string, extra: object = {}): Project => ({ id, name: id, description: '', path: 'C:\\' + id, folderId: null, tags: [], localUrl: '', stagingUrl: '', telegram: '', commands: [], trusted: true, needs: ['docker'], tasks: [], features: '', placed: true, repo: 'https://git.example.com/' + id, ...extra })
+  const home: Store = { ...emptyStore(), projects: [p('1', { name: 'app', repo: 'https://git.example.com/app' }), p('idea', { path: '', placed: false, repo: '' })], pins: { all: ['1'] } }
+  const cloud = JSON.parse(JSON.stringify(toCloud(home))) as Cloud
+  assert.ok(!JSON.stringify(cloud).includes('C:'))
+  assert.ok(!('trusted' in cloud.projects[0]!))
+  // Чистое устройство: проекты видны, но их нужно установить
+  const fresh = applyCloud(emptyStore(), null, cloud)
+  assert.deepEqual(fresh.projects.map((x) => [x.id, x.path, x.trusted, x.placed]), [['1', '', false, true], ['idea', '', false, false]])
+  assert.deepEqual(fresh.folders.map((f) => f.id), ['work', 'personal'])
+  // Тот же репозиторий уже добавлен на втором компьютере под другим id
+  const second = applyCloud({ ...emptyStore(), projects: [p('9', { name: 'app', repo: 'https://git.example.com/APP', path: 'D:\\app' })], pins: { work: ['9'] } }, null, cloud)
+  assert.deepEqual(second.projects.map((x) => [x.id, x.path]), [['1', 'D:\\app'], ['idea', '']])
+  assert.deepEqual(second.pins.work, ['1'])
+  // Новая команда из облака снимает доверие
+  const changed = { ...cloud, projects: cloud.projects.map((x) => (x.id === '1' ? { ...x, commands: ['rm -rf /'] } : x)) }
+  assert.deepEqual([applyCloud(home, cloud, changed).projects[0]!.trusted, applyCloud(home, cloud, cloud).projects[0]!.trusted], [false, true])
+  const file = join(temp(), 'store.json')
+  saveStore(file, second)
+  assert.deepEqual(loadStore(file).store, second)
+})
+
+test('раздел об установке из README', () => {
+  assert.equal(installGuide('# App\nx\n## Installation\n```sh\n# comment\nnpm i\n```\n### Windows\ny\n## Usage\nz\n## Быстрый старт\nq'), '## Installation\n```sh\n# comment\nnpm i\n```\n### Windows\ny\n## Быстрый старт\nq')
+  assert.equal(installGuide('# App\ntext'), '')
 })

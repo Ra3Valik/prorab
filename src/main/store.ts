@@ -6,6 +6,7 @@ import type { Store } from '../shared/types'
 export const emptyStore = (): Store => ({
   version: 1,
   language: getLanguage(),
+  projectsDir: '',
   folders: [
     { id: 'work', name: tr('Рабочие'), color: '#1793D1' },
     { id: 'personal', name: tr('Личные'), color: '#8CC265' },
@@ -25,6 +26,7 @@ export function assertStore(v: unknown): asserts v is Store {
     isObject(v) &&
     v.version === 1 &&
     (v.language === 'ru' || v.language === 'en') &&
+    typeof v.projectsDir === 'string' &&
     Array.isArray(v.folders) &&
     v.folders.every((f) => hasStrings(f, ['id', 'name', 'color'])) &&
     Array.isArray(v.groups) &&
@@ -47,7 +49,8 @@ export function assertStore(v: unknown): asserts v is Store {
     Array.isArray(v.projects) &&
     v.projects.every(
       (p) =>
-        hasStrings(p, ['id', 'name', 'description', 'path', 'localUrl', 'stagingUrl', 'telegram', 'features']) &&
+        hasStrings(p, ['id', 'name', 'description', 'path', 'localUrl', 'stagingUrl', 'telegram', 'features', 'repo']) &&
+        typeof p.placed === 'boolean' &&
         Array.isArray(p.tasks) &&
         p.tasks.every((t) => hasStrings(t, ['id', 'title']) && typeof t.done === 'boolean' && (t.due === null || typeof t.due === 'string')) &&
         typeof p.trusted === 'boolean' &&
@@ -70,7 +73,8 @@ export function loadStore(file: string): { store: Store; backup?: string } {
     // Поля, которых не было в прошлых версиях
     store.tools ??= []
     store.language ??= 'ru'
-    store.projects = store.projects.map((p: object) => ({ telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', ...p }))
+    store.projectsDir ??= ''
+    store.projects = store.projects.map((p: { path: string }) => ({ telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', repo: '', placed: p.path !== '', ...p }))
     // До появления ручного порядка список шёл по алфавиту
     if (!store.pins) store.projects.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'ru'))
     store.pins ??= {}

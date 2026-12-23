@@ -1,12 +1,23 @@
 import { useEffect, useState } from 'react'
 import { tr } from '../../shared/i18n'
-import type { Services as State } from '../../shared/types'
+import schema from '../../../supabase/schema.sql?raw'
+import type { CloudAccount, Services as State } from '../../shared/types'
 import { Modal } from './forms'
 
+export type ServicesProps = {
+  cloud: CloudAccount | null
+  cloudError: string
+  onSync(): Promise<void>
+  /** Вошли или вышли */
+  onCloud(): Promise<void>
+  onError(e: unknown): void
+}
+
 /** Подключения к внешним сервисам по ключу */
-export function Services({ onError }: { onError(e: unknown): void }) {
+export function Services({ onError, cloud, cloudError, onSync, onCloud }: ServicesProps) {
+  const [syncing, setSyncing] = useState(false)
   const [state, setState] = useState<State | null>(null)
-  const [form, setForm] = useState<'claude' | null>(null)
+  const [form, setForm] = useState<'claude' | 'cloud' | null>(null)
   const load = () => window.prorab.services().then(setState, onError)
   useEffect(() => void load(), [])
   const disconnect = (name: keyof State) => window.prorab.disconnectService(name).then(load, onError)
@@ -15,6 +26,17 @@ export function Services({ onError }: { onError(e: unknown): void }) {
     <section className="tile wide">
       <h2>{tr('Сервисы')}</h2>
       <ul className="rows">
+        <li>
+          <div>
+            <b>{tr('Облако')}</b>
+            {!cloud && <span>{tr('Проекты, папки, идеи и задачи появятся на всех ваших устройствах. Данные лежат в вашем проекте Supabase, это бесплатно.')}</span>}
+            {cloud && <span>{cloud.email}, {cloud.url.replace(/^https?:\/\//, '')}</span>}
+            {cloud && (cloudError ? <span className="bad">{cloudError}</span> : cloud.at && <span className="good">{tr('синхронизировано {time}', { time: new Date(cloud.at).toLocaleString() })}</span>)}
+          </div>
+          {cloud && <button className="action" disabled={syncing} onClick={() => { setSyncing(true); void onSync().finally(() => setSyncing(false)) }}>{syncing ? tr('Синхронизирую…') : tr('Синхронизировать')}</button>}
+          {cloud && <button className="quiet" title={tr('Проекты останутся и здесь, и в облаке')} onClick={() => void window.prorab.cloudDisconnect().then(onCloud).catch(onError)}>{tr('Выйти')}</button>}
+          {(!cloud || cloudError === tr('Войдите в облако заново')) && <button className="action" onClick={() => setForm('cloud')}>{tr('Войти')}</button>}
+        </li>
         <li>
           <div>
             <b>Claude</b>
@@ -31,6 +53,7 @@ export function Services({ onError }: { onError(e: unknown): void }) {
           )}
         </li>
       </ul>
+      {form === 'cloud' && <CloudForm url={cloud?.url ?? ''} email={cloud?.email ?? ''} onClose={() => setForm(null)} onDone={async () => { await onCloud(); await onSync(); setForm(null) }} />}
       {form === 'claude' && <KeyForm onClose={() => setForm(null)} onDone={async () => { await load(); setForm(null) }} />}
     </section>
   )
@@ -54,6 +77,47 @@ function KeyForm(props: { onClose(): void; onDone(): Promise<void> }) {
         <small>{tr('Ключ шифруется и остаётся только на этом компьютере. Запросы оплачиваются с вашего счёта Claude API, модель Claude Opus 5.6.')}</small>
       </label>
       <button type="button" className="link from-readme" onClick={() => void window.prorab.openUrl('https://platform.claude.com/settings/keys')}>{tr('Создать ключ')}</button>
+    </Modal>
+  )
+}
+
+function CloudForm(props: { url: string; email: string; onClose(): void; onDone(): Promise<void> }) {
+  const [login, setLogin] = useState({ url: props.url, key: '', email: props.email, password: '', create: false })
+  const [copied, setCopied] = useState(false)
+  const [note, setNote] = useState('')
+  const field = (key: 'url' | 'key' | 'email' | 'password', label: string, extra: React.InputHTMLAttributes<HTMLInputElement>) => (
+    <label>
+      {label}
+      <input {...extra} value={login[key]} required spellCheck={false} onChange={(e) => setLogin({ ...login, [key]: e.target.value })} />
+    </label>
+  )
+  return (
+    <Modal
+      title={tr('Облако')}
+      submit={login.create ? tr('Создать аккаунт') : tr('Войти')}
+      onClose={props.onClose}
+      onSubmit={async () => {
+        setNote('')
+        if (await window.prorab.cloudConnect(login)) return props.onDone()
+        setLogin({ ...login, create: false })
+        setNote(tr('Supabase отправил письмо на {email}. Откройте ссылку из него, а потом войдите. Страница после ссылки может не открыться, это нормально.', { email: login.email }))
+      }}
+    >
+      <ol className="steps">
+        <li><button type="button" className="link" onClick={() => void window.prorab.openUrl('https://supabase.com/dashboard/projects')}>{tr('Создайте бесплатный проект Supabase')}</button></li>
+        <li>
+          <button type="button" className="link" onClick={() => void window.prorab.copy(schema).then(() => setCopied(true))}>{copied ? tr('SQL скопирован') : tr('Скопируйте SQL')}</button>
+          {tr(' и выполните его один раз в SQL Editor')}
+        </li>
+        <li>{tr('Возьмите адрес и открытый ключ в Project Settings → API Keys')}</li>
+      </ol>
+      {field('url', tr('Адрес проекта'), { placeholder: 'https://xxxx.supabase.co', autoFocus: true })}
+      {field('key', tr('Открытый ключ'), { placeholder: 'sb_publishable_…', autoComplete: 'off' })}
+      {field('email', tr('Почта'), { type: 'email' })}
+      {field('password', tr('Пароль'), { type: 'password', minLength: 6, autoComplete: 'off' })}
+      <label className="check"><input type="checkbox" checked={login.create} onChange={(e) => setLogin({ ...login, create: e.target.checked })} />{tr('У меня ещё нет аккаунта, создать')}</label>
+      {note && <p className="good" role="status">{note}</p>}
+      <p className="dim">{tr('Папки на диске, токены, ключи и разрешения на запуск не покидают этот компьютер.')}</p>
     </Modal>
   )
 }
