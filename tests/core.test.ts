@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { inspect, isThin, originUrl, summarize } from '../src/main/inspect.ts'
 import { createServer } from 'node:http'
-import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros } from '../src/main/git.ts'
+import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros, createRepo, gitState, parseStatus } from '../src/main/git.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
-import { moveProject, ordered, togglePin } from '../src/shared/order.ts'
+import { moveProject, ordered, togglePin, byDependencies } from '../src/shared/order.ts'
+import { sorted, term } from '../src/shared/tasks.ts'
 import { readEvent } from '../src/main/claude.ts'
 import { itemCommand, parseState } from '../src/main/servers.ts'
 import { collectFacts, findEdges, mergeAnswer, type Facts } from '../src/main/links.ts'
@@ -80,7 +81,7 @@ test('старый файл данных без новых полей читае
   writeFileSync(file, JSON.stringify({ version: 1, folders: [], projects: [old] }))
   const { store, backup } = loadStore(file)
   assert.equal(backup, undefined)
-  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false, needs: null })
+  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '' })
   assert.deepEqual(store.tools, [])
 })
 
@@ -403,4 +404,37 @@ test('серверы: разбор состояния и безопасные к
   for (const bad of ['a;reboot', '$(id)', '-rf', 'a b', '']) assert.throws(() => itemCommand('logs', 'container', bad))
   assert.throws(() => itemCommand('logs', 'log', 'sites/2026/../../x.log'))
   assert.throws(() => itemCommand('restart', 'log', 'sites/2026/a.log'))
+})
+
+test('задачи: сроки и порядок', () => {
+  const t = (id: string, due: string | null, done = false) => ({ id, title: id, due, done })
+  assert.deepEqual([t('a', '2026-01-01'), t('b', '2026-01-02'), t('c', '2026-01-03'), t('d', null)].map((x) => term(x, '2026-01-02')), ['overdue', 'today', 'later', 'none'])
+  assert.deepEqual(sorted([t('done', '2020-01-01', true), t('none', null), t('late', '2026-02-01'), t('soon', '2026-01-01')]).map((x) => x.id), ['soon', 'late', 'none', 'done'])
+})
+
+test('запуск группы идёт от зависимостей, циклы не зацикливают', () => {
+  const e = (from: string, to: string) => ({ from, to, label: '', source: 'code' as const })
+  assert.deepEqual(byDependencies(['web', 'api', 'db', 'bot'], [e('web', 'api'), e('api', 'db'), e('db', 'web'), e('bot', 'ext:x')]), ['db', 'api', 'web', 'bot'])
+})
+
+test('git: изменения, неотправленные коммиты и новый репозиторий', async () => {
+  assert.deepEqual(parseStatus('# branch.oid x\n# branch.ab +2 -1\n1 .M a\n? b\n'), { changed: 2, ahead: 2, behind: 1, upstream: true })
+  const dir = mkdtempSync(join(tmpdir(), 'prorab-test-'))
+  try {
+    assert.equal(await gitState(dir), null)
+    const { path, warning } = await createRepo(null, dir, 'my-idea', true, '# Идея\n')
+    assert.equal(warning, '')
+    assert.equal(readFileSync(join(path, 'README.md'), 'utf8'), '# Идея\n')
+    assert.deepEqual(await gitState(path), { changed: 0, ahead: 0, behind: 0 })
+    writeFileSync(join(path, 'new.txt'), 'x')
+    execFileSync('git', ['init', '-q', '--bare', join(dir, 'remote.git')])
+    execFileSync('git', ['remote', 'add', 'origin', join(dir, 'remote.git')], { cwd: path })
+    assert.deepEqual(await gitState(path), { changed: 1, ahead: 1, behind: 0 })
+    execFileSync('git', ['push', '-q', '-u', 'origin', 'main'], { cwd: path })
+    assert.deepEqual(await gitState(path), { changed: 1, ahead: 0, behind: 0 })
+    await assert.rejects(createRepo(null, dir, 'my-idea', true, ''))
+    await assert.rejects(createRepo(null, dir, '../x', true, ''))
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+  }
 })

@@ -1,7 +1,7 @@
 import dagre from '@dagrejs/dagre'
 import { useMemo, useState } from 'react'
 import { tr } from '../../shared/i18n'
-import type { Folder, Graph, Group, Project } from '../../shared/types'
+import type { Folder, Graph, Group, Project, Run } from '../../shared/types'
 import { Modal } from './forms'
 
 const HEIGHT = 34
@@ -86,6 +86,8 @@ export function Links(props: {
   folders: Folder[]
   initial: string | null
   onSave(change: (groups: Group[]) => Group[], added?: Project[]): Promise<void>
+  runs: Run[]
+  onStart(group: Group): void
   onOpen(project: Project): void
   onError(e: unknown): void
 }) {
@@ -117,6 +119,7 @@ export function Links(props: {
     }
   }, [group, projects, outside])
 
+  const working = props.runs.filter((r) => r.running && members.some((p) => p.id === r.projectId))
   const nameOf = (id: string) => boxes.find((b) => b.id === id)?.name ?? id
   const chosen = projects.find((p) => p.id === selected)
   const shown = graph.edges.filter((e) => !selected || e.from === selected || e.to === selected)
@@ -193,6 +196,29 @@ export function Links(props: {
         </section>
       )}
 
+      {group && members.some((p) => p.path) && (
+        <section className="tile">
+          <h2>{tr('Запуск')}</h2>
+          <div className="groups">
+            <button className="primary" onClick={() => props.onStart(group)}>{tr('Запустить все')}</button>
+            {working.length > 0 && (
+              <button className="action" onClick={() => void Promise.all(working.map((r) => window.prorab.stop(r.projectId, r.command))).catch(onError)}>{tr('Остановить все ({count})', { count: working.length })}</button>
+            )}
+          </div>
+          {working.length > 0 && (
+            <ul className="rows">
+              {working.map((r) => (
+                <li key={r.projectId + r.command}>
+                  <div><b>{members.find((p) => p.id === r.projectId)?.name}</b><span>{r.command}</span></div>
+                  {r.url && <button className="link" onClick={() => window.prorab.openUrl(r.url!).catch(onError)}>{r.url.replace(/^https?:\/\//, '')}</button>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p>{tr('Сначала запускаются проекты, от которых зависят другие.')}</p>
+        </section>
+      )}
+
       {group && !busy && shown.length > 0 && (
         <section className="tile">
           <h2>{selected ? nameOf(selected) : tr('Все связи')}</h2>
@@ -251,6 +277,8 @@ export async function newProject(path: string, folderId: string | null): Promise
       commands: [],
       trusted: false,
       needs: found.needs,
+      tasks: [],
+      features: '',
     },
   }
 }

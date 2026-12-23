@@ -19,7 +19,16 @@ export type Project = {
   trusted: boolean
   /** Что должно работать до запуска: id программ. null значит «как определил Prorab» */
   needs: string[] | null
+  tasks: Task[]
+  /** Основной функционал в Markdown, в первую очередь для идей. У идеи path пустой */
+  features: string
 }
+
+/** due в формате ГГГГ-ММ-ДД */
+export type Task = { id: string; title: string; done: boolean; due: string | null }
+
+/** changed: изменённые файлы без коммита, ahead: коммиты, которых нет на сервере, behind: которых нет здесь */
+export type GitState = { changed: number; ahead: number; behind: number }
 
 /** Своя программа, добавленная пользователем */
 export type Tool = { id: string; name: string; path: string }
@@ -140,6 +149,10 @@ export type Api = {
   repos(accountId: string): Promise<Repo[]>
   /** Спрашивает папку и клонирует. null, если пользователь передумал */
   clone(accountId: string, url: string): Promise<string | null>
+  /** Незакоммиченное и неотправленное по всем проектам с git. Сеть не нужна */
+  gitStates(): Promise<Record<string, GitState>>
+  /** Спрашивает место, создаёт папку с README, а с аккаунтом и репозиторий. null, если передумали */
+  createRepo(projectId: string, options: { name: string; accountId: string | null; isPrivate: boolean }): Promise<{ path: string; warning: string } | null>
   checkRemote(projectId: string): Promise<Ping>
   gitSystems(): Promise<GitSystem[]>
   /** Пробный коммит и пробный пуш в проекты этой системы. Ничего не отправляет */

@@ -4,7 +4,8 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ChatTab } from './ChatTab'
-import type { Chat, ChatMode, Command, Folder, Group, Inspection, Ping, Containers, Project, Run, Service, ToolStatus } from '../../shared/types'
+import { TaskList } from './Tasks'
+import type { Chat, ChatMode, Command, Folder, GitState, Group, Inspection, Ping, Containers, Project, Run, Service, Task, ToolStatus } from '../../shared/types'
 
 const CRANE = String.raw`
      _|\____________
@@ -16,6 +17,34 @@ const CRANE = String.raw`
       |X|
   ____|X|____
  /___________\ `.slice(1)
+
+/** Что не закоммичено и не отправлено. Пустая строка, если всё на сервере */
+export const gitText = ({ changed, ahead, behind }: GitState) =>
+  [
+    changed && tr('изменено файлов: {n}', { n: changed }),
+    ahead && tr('не отправлено коммитов: {n}', { n: ahead }),
+    behind && tr('не получено коммитов: {n}', { n: behind }),
+  ].filter(Boolean).join(', ')
+
+/** README и ответы нейронки: без HTML, ссылки открываются в браузере */
+export const markdownOf = (onError: (e: unknown) => void) => (text: string) => (
+  <Markdown
+    remarkPlugins={[remarkGfm]}
+    skipHtml
+    components={{
+      a: ({ href, children }) =>
+        href && /^https?:/.test(href) ? (
+          <a href={href} onClick={(e) => { e.preventDefault(); window.prorab.openUrl(href).catch(onError) }}>{children}</a>
+        ) : (
+          <>{children}</>
+        ),
+      img: ({ src, alt }) =>
+        typeof src === 'string' && src.startsWith('https:') ? <img src={src} alt={alt} /> : <i>{alt}</i>,
+    }}
+  >
+    {text}
+  </Markdown>
+)
 
 function draftReadme(project: Project, found: Inspection): string {
   const old = found.readme?.text.trim() || `# ${project.name}\n\n${project.description || tr('Что делает проект и для кого он.')}`
@@ -148,11 +177,13 @@ export function ProjectView(props: {
   chat: Chat | undefined
   onSend(prompt: string, mode: ChatMode): void
   onReset(): void
+  git: GitState | undefined
+  onTasks(tasks: Task[]): void
 }) {
   const { project, folder, onError, runs } = props
   const [found, setFound] = useState<Inspection | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
-  const [tab, setTab] = useState<'readme' | 'run' | 'chat'>(props.chat?.running ? 'chat' : runs.some((r) => r.running) ? 'run' : 'readme')
+  const [tab, setTab] = useState<'readme' | 'run' | 'chat' | 'tasks'>(props.chat?.running ? 'chat' : runs.some((r) => r.running) ? 'run' : 'readme')
   const [checks, setChecks] = useState(0)
   const [access, setAccess] = useState<Ping | 'checking' | null>(null)
   const [shown, setShown] = useState<string | null>(null)
@@ -180,24 +211,7 @@ export function ProjectView(props: {
     </a>
   )
 
-  const markdown = (text: string) => (
-    <Markdown
-      remarkPlugins={[remarkGfm]}
-      skipHtml
-      components={{
-        a: ({ href, children }) =>
-          href && /^https?:/.test(href) ? (
-            <a href={href} onClick={(e) => { e.preventDefault(); window.prorab.openUrl(href).catch(onError) }}>{children}</a>
-          ) : (
-            <>{children}</>
-          ),
-        img: ({ src, alt }) =>
-          typeof src === 'string' && src.startsWith('https:') ? <img src={src} alt={alt} /> : <i>{alt}</i>,
-      }}
-    >
-      {text}
-    </Markdown>
-  )
+  const markdown = markdownOf(onError)
 
   async function saveReadme() {
     try {
@@ -303,6 +317,7 @@ export function ProjectView(props: {
                 <button className="link" onClick={() => { setAccess('checking'); window.prorab.checkRemote(project.id).then(setAccess, (e) => { setAccess(null); onError(e) }) }}>{tr('проверить доступ')}</button>
               )}</dd></>}
             {found?.branch && !found.remote && <><dt>{tr('Ветка')}</dt><dd>{found.branch}</dd></>}
+            {props.git && <><dt>{tr('Изменения')}</dt><dd className={gitText(props.git) ? 'warn-text' : 'dim'}>{gitText(props.git) || tr('всё закоммичено и отправлено')}</dd></>}
             {!!found?.stack.length && <><dt>{tr('Стек')}</dt><dd>{found.stack.join(', ')}</dd></>}
             {props.groups.map((g) => {
               const near = new Set(g.graph?.edges.flatMap((e) => (e.from === project.id ? [e.to] : e.to === project.id ? [e.from] : [])))
@@ -347,9 +362,12 @@ export function ProjectView(props: {
         <h2 className="tabs">
           <button aria-pressed={tab === 'readme'} onClick={() => setTab('readme')}>{readme?.file ?? 'README'}</button>
           <button aria-pressed={tab === 'run'} onClick={() => setTab('run')}>{tr('Команды')}{active > 0 && ` (${active})`}</button>
+          <button aria-pressed={tab === 'tasks'} onClick={() => setTab('tasks')}>{tr('Задачи')}{project.tasks.some((t) => !t.done) && ` (${project.tasks.filter((t) => !t.done).length})`}</button>
           <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Claude{props.chat?.running && ' …'}</button>
         </h2>
-        {tab === 'chat' ? (
+        {tab === 'tasks' ? (
+          <div className="scroll"><TaskList tasks={project.tasks} onChange={props.onTasks} /></div>
+        ) : tab === 'chat' ? (
           <ChatTab project={project} chat={props.chat} markdown={markdown} onSend={props.onSend} onReset={props.onReset} onError={onError} />
         ) : tab === 'run' ? (
           <div className="runner">

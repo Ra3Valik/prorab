@@ -1,4 +1,4 @@
-import type { Project, Store } from './types'
+import type { GraphEdge, Project, Store } from './types'
 
 /** Закреплённые в этом списке проекты идут первыми. view это id папки или 'all' */
 export function ordered(projects: Project[], pins: string[] = []): Project[] {
@@ -19,4 +19,18 @@ export function moveProject(store: Store, view: string, id: string, target: stri
   const pinned = (p: string) => (store.pins[view] ?? []).includes(p)
   const next = { ...store, projects }
   return pinned(id) === pinned(target) ? next : togglePin(next, view, id)
+}
+
+/** Сначала те, от кого зависят остальные. Циклы не мешают */
+export function byDependencies(ids: string[], edges: GraphEdge[]): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  const visit = (id: string) => {
+    if (seen.has(id) || !ids.includes(id)) return
+    seen.add(id)
+    for (const e of edges) if (e.from === id) visit(e.to)
+    out.push(id)
+  }
+  ids.forEach(visit)
+  return out
 }

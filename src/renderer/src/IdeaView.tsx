@@ -1,0 +1,77 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { tr } from '../../shared/i18n'
+import type { Account, Folder, Project, Task } from '../../shared/types'
+import { Modal } from './forms'
+import { TaskList } from './Tasks'
+
+/** Проект без папки: описание, основной функционал и задачи */
+export function IdeaView(props: {
+  project: Project
+  folder: Folder | undefined
+  markdown(text: string): ReactNode
+  onEdit(): void
+  onTasks(tasks: Task[]): void
+  onFolder(path: string): Promise<void>
+  onError(e: unknown): void
+}) {
+  const { project, onError } = props
+  const [building, setBuilding] = useState(false)
+  return (
+    <div className="stack">
+      <section className="tile fetch idea" style={{ '--c': props.folder?.color } as React.CSSProperties}>
+        <h2>{tr('Идея')}</h2>
+        <div>
+          <h1>{project.name}</h1>
+          {project.description && <p>{project.description}</p>}
+          {project.features ? <article>{props.markdown(project.features)}</article> : <p>{tr('Опишите основной функционал кнопкой «Изменить», он попадёт в README, когда начнёте разработку.')}</p>}
+          <div className="actions-row">
+            <button className="primary" onClick={() => setBuilding(true)}>{tr('Начать разработку')}</button>
+            <button className="action" onClick={() => void window.prorab.pickFolder().then((path) => (path ? props.onFolder(path) : undefined)).catch(onError)}>{tr('Папка уже есть')}</button>
+          </div>
+        </div>
+        <button className="quiet edit" onClick={props.onEdit}>{tr('Изменить')}</button>
+      </section>
+      <section className="tile readme">
+        <h2>{tr('Задачи')}</h2>
+        <div className="scroll"><TaskList tasks={project.tasks} onChange={props.onTasks} /></div>
+      </section>
+      {building && <BuildForm {...props} onClose={() => setBuilding(false)} />}
+    </div>
+  )
+}
+
+function BuildForm({ project, onClose, onFolder, onError }: { project: Project; onClose(): void; onFolder(path: string): Promise<void>; onError(e: unknown): void }) {
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [accountId, setAccountId] = useState('')
+  const [name, setName] = useState(/^[\w. -]+$/.test(project.name) ? project.name.trim().toLowerCase().replaceAll(' ', '-') : '')
+  const [open, setOpen] = useState(false)
+  useEffect(() => void window.prorab.accounts().then(setAccounts, onError), [])
+  return (
+    <Modal
+      title={tr('Начать разработку')}
+      submit={tr('Выбрать место и создать')}
+      onClose={onClose}
+      onSubmit={async () => {
+        const made = await window.prorab.createRepo(project.id, { name, accountId: accountId || null, isPrivate: !open })
+        if (!made) return
+        await onFolder(made.path)
+        if (made.warning) onError(new Error(made.warning))
+      }}
+    >
+      <p>{tr('Prorab создаст папку с README из описания и функционала и сделает первый коммит. Задачи останутся в проекте.')}</p>
+      <label>
+        {tr('Имя папки и репозитория')}
+        <input value={name} required autoFocus pattern="[A-Za-z0-9_][A-Za-z0-9_.\-]*" placeholder="my-project" spellCheck={false} title={tr('Латинские буквы, цифры, точка и дефис')} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label>
+        {tr('Где создать репозиторий')}
+        <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+          <option value="">{tr('Только на этом компьютере')}</option>
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.login}, {a.base.replace(/^https?:\/\//, '')}</option>)}
+        </select>
+        <small>{accounts.length ? tr('Токену нужно право создавать репозитории: repo у GitHub, api у GitLab.') : tr('Чтобы создать репозиторий и в GitHub или GitLab, подключите аккаунт в «Подключениях».')}</small>
+      </label>
+      {accountId && <label className="check"><input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />{tr('Открытый репозиторий, его увидят все')}</label>}
+    </Modal>
+  )
+}

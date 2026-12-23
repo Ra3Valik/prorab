@@ -1,13 +1,13 @@
 import { languageOf, setLanguage, tr } from '../shared/i18n.ts'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, Notification, safeStorage, shell } from 'electron'
-import { readdir, writeFile } from 'node:fs/promises'
+import { access, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Api, Project } from '../shared/types'
+import type { Api, GitState, Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
 import { createChats, openTerminal } from './claude'
 import { containers, stopContainers } from './docker'
-import { checkGit, checkRemote, cloneRepo, fetchRepos, gitSystems, setIdentity, wslDistros } from './git'
+import { checkGit, checkRemote, cloneRepo, createRepo, fetchRepos, gitState, gitSystems, setIdentity, wslDistros } from './git'
 import { inspect } from './inspect'
 import { buildGraph, findProjects } from './links'
 import { hasAct, installAct, preparePipeline } from './pipelines'
@@ -59,6 +59,13 @@ function findProject(id: unknown): Project {
   return project
 }
 
+/** Проект с папкой. У идеи её ещё нет */
+function findOnDisk(id: unknown): Project {
+  const project = findProject(id)
+  if (!project.path) throw new Error(tr('У идеи ещё нет папки'))
+  return project
+}
+
 function openUrl(url: string) {
   const safe = normalizeUrl(url)
   if (safe) return shell.openExternal(safe)
@@ -90,12 +97,12 @@ const api: Api = {
     return inspect(String(path))
   },
   async writeReadme(projectId, text) {
-    const { path } = findProject(projectId)
+    const { path } = findOnDisk(projectId)
     const existing = (await readdir(path)).find((f) => /^readme\.(md|markdown)$/i.test(f))
     await writeFile(join(path, existing ?? 'README.md'), String(text))
   },
   async openFolder(projectId) {
-    const error = await shell.openPath(findProject(projectId).path)
+    const error = await shell.openPath(findOnDisk(projectId).path)
     if (error) throw new Error(error)
   },
   async openUrl(url) {
@@ -117,16 +124,16 @@ const api: Api = {
     }
   },
   async containers(projectId) {
-    return containers(findProject(projectId).path)
+    return containers(findOnDisk(projectId).path)
   },
   async stopContainers(projectId) {
-    await stopContainers(findProject(projectId).path)
+    await stopContainers(findOnDisk(projectId).path)
   },
   async runs() {
     return runner.list()
   },
   async start(projectId, command) {
-    const project = findProject(projectId)
+    const project = findOnDisk(projectId)
     if (!project.trusted) throw new Error(tr('Сначала разрешите запуск команд для этого проекта'))
     const found = await findCommand(project, command)
     if (!found) throw new Error(tr('Такой команды в проекте больше нет'))
@@ -136,16 +143,16 @@ const api: Api = {
     runner.start(project.id, project.path, command, shell, () => void clean().finally(() => cleanups.delete(clean)))
   },
   async needsAct(projectId, command) {
-    const project = findProject(projectId)
+    const project = findOnDisk(projectId)
     return (await findCommand(project, command))?.kind === 'pipeline' && !hasAct(actDir(), project.path)
   },
   async installAct(projectId) {
-    await installAct(actDir(), findProject(projectId).path)
+    await installAct(actDir(), findOnDisk(projectId).path)
   },
   async stop(projectId, command) {
     runner.stop(projectId, command)
     // Без этого остановится только сама команда, а контейнеры продолжат работать
-    if (isCompose(command)) await stopContainers(findProject(projectId).path)
+    if (isCompose(command)) await stopContainers(findOnDisk(projectId).path)
   },
   async pickProgram() {
     const result = await dialog.showOpenDialog(window!, {
@@ -156,7 +163,7 @@ const api: Api = {
     return result.filePaths[0] ?? null
   },
   async buildGraph(projectIds, ai) {
-    return buildGraph(projectIds.map(findProject), ai === true, join(app.getPath('userData'), 'claude'))
+    return buildGraph(projectIds.map(findProject).filter((p) => p.path), ai === true, join(app.getPath('userData'), 'claude'))
   },
   async findProjects() {
     const result = await dialog.showOpenDialog(window!, { title: tr('Папка, где лежат проекты'), properties: ['openDirectory'] })
@@ -166,7 +173,7 @@ const api: Api = {
     return chats.list()
   },
   async sendChat(projectId, prompt, mode) {
-    const project = findProject(projectId)
+    const project = findOnDisk(projectId)
     // Claude Code выполняет настройки и хуки из папки проекта, поэтому нужно то же доверие, что и для команд
     if (!project.trusted) throw new Error(tr('Сначала разрешите запуск команд для этого проекта'))
     if (!['read', 'edit', 'full'].includes(mode) || !String(prompt).trim()) throw new Error(tr('Неверный формат данных'))
@@ -180,7 +187,7 @@ const api: Api = {
     chats.reset(projectId)
   },
   async openTerminal(projectId) {
-    await openTerminal(findProject(projectId).path, chats.list().find((c) => c.projectId === projectId)?.session ?? null)
+    await openTerminal(findOnDisk(projectId).path, chats.list().find((c) => c.projectId === projectId)?.session ?? null)
   },
   async tools() {
     return toolStatuses(loadStore(storeFile()).store.tools)
@@ -212,13 +219,34 @@ const api: Api = {
     const parent = result.filePaths[0]
     return parent ? cloneRepo(credentials(accountsFile(), accountId), String(url), parent) : null
   },
+  async gitStates() {
+    const states: Record<string, GitState> = {}
+    const queue = loadStore(storeFile()).store.projects.filter((p) => p.path)
+    const work = async () => {
+      for (let p = queue.shift(); p; p = queue.shift()) {
+        const has = await access(join(p.path, '.git')).then(() => true, () => false)
+        const state = has && (await gitState(p.path))
+        if (state) states[p.id] = state
+      }
+    }
+    await Promise.all(Array.from({ length: 4 }, work))
+    return states
+  },
+  async createRepo(projectId, { name, accountId, isPrivate }) {
+    const { name: title, description, features } = findProject(projectId)
+    const account = accountId === null ? null : credentials(accountsFile(), accountId)
+    const result = await dialog.showOpenDialog(window!, { title: tr('Где создать папку проекта'), buttonLabel: tr('Создать здесь'), properties: ['openDirectory', 'createDirectory'] })
+    if (!result.filePaths[0]) return null
+    const readme = [`# ${title}`, description, features && `## ${tr('Основной функционал')}\n\n${features}`].filter(Boolean).join('\n\n')
+    return createRepo(account, result.filePaths[0], String(name), isPrivate !== false, `${readme}\n`)
+  },
   async checkRemote(projectId) {
-    return checkRemote(findProject(projectId).path)
+    return checkRemote(findOnDisk(projectId).path)
   },
   gitSystems,
   async checkGit(distro) {
     await knownSystem(distro)
-    const { projects } = loadStore(storeFile()).store
+    const projects = loadStore(storeFile()).store.projects.filter((p) => p.path)
     const remotes = await Promise.all(projects.map(async (p) => (await inspect(p.path)).remote))
     return checkGit(distro, projects.filter((_p, i) => remotes[i]))
   },

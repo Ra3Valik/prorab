@@ -113,8 +113,8 @@ export function ProjectForm(props: {
 
   return (
     <Modal
-      title={props.isNew ? tr('Новый проект') : tr('Изменить проект')}
-      submit={props.isNew ? tr('Добавить проект') : tr('Сохранить')}
+      title={p.path ? (props.isNew ? tr('Новый проект') : tr('Изменить проект')) : props.isNew ? tr('Новая идея') : tr('Изменить идею')}
+      submit={!props.isNew ? tr('Сохранить') : p.path ? tr('Добавить проект') : tr('Записать идею')}
       remove={props.isNew ? undefined : { label: tr('Убрать из Prorab'), confirm: tr('Точно убрать? Файлы останутся на диске'), run: props.onRemove }}
       onClose={props.onClose}
       onSubmit={() =>
@@ -122,6 +122,7 @@ export function ProjectForm(props: {
           ...p,
           name: p.name.trim(),
           description: p.description.trim(),
+          features: p.features.trim(),
           tags: withNewTag(),
           localUrl: normalizeUrl(p.localUrl) ?? '',
           stagingUrl: normalizeUrl(p.stagingUrl) ?? '',
@@ -133,6 +134,13 @@ export function ProjectForm(props: {
     >
       <label>{tr('Название')}<input value={p.name} required pattern=".*\S.*" autoFocus onChange={(e) => set({ name: e.target.value })} /></label>
       <label>{tr('Описание')}<input value={p.description} onChange={(e) => set({ description: e.target.value })} /></label>
+      {(!p.path || p.features) && (
+        <label>
+          {tr('Основной функционал')}
+          <textarea rows={6} value={p.features} placeholder={tr('- Вход через Telegram\n- Оплата картой')} onChange={(e) => set({ features: e.target.value })} />
+          <small>{tr('Можно в Markdown.')}</small>
+        </label>
+      )}
       {props.summary && props.summary !== p.description && (
         <button type="button" className="link from-readme" title={props.summary} onClick={() => set({ description: props.summary })}>
           {tr('Взять описание из README')}
@@ -165,7 +173,7 @@ export function ProjectForm(props: {
           />
         </div>
       </div>
-      <div className="field">
+      {p.path && <div className="field">
         {tr('Папка на диске')}
         <div className="path">
           <code>{p.path}</code>
@@ -177,7 +185,7 @@ export function ProjectForm(props: {
             {tr('Выбрать другую')}
           </button>
         </div>
-      </div>
+      </div>}
       {(isBot || p.telegram) && (
         <label>
           Telegram
@@ -197,7 +205,7 @@ export function ProjectForm(props: {
           </small>
         </label>
       )}
-      {urlField(
+      {p.path && urlField(
         'localUrl',
         tr('Локальный адрес'),
         'localhost:3000',
@@ -213,7 +221,7 @@ export function ProjectForm(props: {
           ? tr('Публичный адрес, куда Telegram шлёт обновления или где лежит Mini App. По нему видно, жив ли бот на сервере.')
           : tr('Стейджинг или рабочий сайт: адрес, который открывается из интернета. По нему видно, жив ли проект.'),
       )}
-      <div className="field" role="group" aria-label={tr('Что должно работать')}>
+      {p.path && <div className="field" role="group" aria-label={tr('Что должно работать')}>
         {tr('Что должно работать до запуска')}
         <div className="tags">
           {toolChoices.map((t) => (
@@ -229,7 +237,7 @@ export function ProjectForm(props: {
           <button type="button" onClick={() => void addProgram()}>{tr('Другая программа…')}</button>
         </div>
         <small>{tr('На странице проекта будет видно, запущены ли они, и появится кнопка запуска.')}</small>
-      </div>
+      </div>}
       <label>
         {tr('Папка в Prorab')}
         <select value={p.folderId ?? ''} onChange={(e) => set({ folderId: e.target.value || null })}>
@@ -237,11 +245,11 @@ export function ProjectForm(props: {
           {props.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
       </label>
-      <label>
+      {p.path && <label>
         {tr('Свои команды, по одной в строке')}
         <textarea rows={2} value={commands} spellCheck={false} placeholder="python -m app" onChange={(e) => setCommands(e.target.value)} />
         <small>{tr('Только если Prorab не нашёл нужную команду сам. Первая станет кнопкой «Запустить».')}</small>
-      </label>
+      </label>}
     </Modal>
   )
 }

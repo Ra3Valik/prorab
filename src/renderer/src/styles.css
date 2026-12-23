@@ -262,3 +262,27 @@ form .actions { position: sticky; bottom: -2px; margin: 0; padding: 10px 0 2px; 
 .gauge i { display: block; height: 100%; background: var(--arch-light); }
 .gauge.high i { background: var(--bad); }
 .server-log { max-height: 60vh; overflow: auto; background: #1f2326; padding: 12px 14px; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.find { display: flex; gap: 6px; margin: 0 12px; }
+.find input { flex: 1; }
+.list li .marks { position: absolute; top: 7px; right: 12px; display: flex; gap: 5px; align-items: center; overflow: visible; padding: 0 !important; }
+.list li .marks em, .list li .marks em + em { position: static; }
+.list li .marks i { font-style: normal; font-size: 12px; color: #f0c674; background: #2d3236; padding: 1px 5px; }
+.list li em.idea { background: #f0c674; }
+.warn-text { color: #f0c674; }
+.idea article { margin-top: 12px; }
+.tasks { width: 100%; }
+.tasks li { display: flex; align-items: center; gap: 10px; padding: 3px 0; border-top: 1px solid #434a51; }
+.tasks li:first-child { border-top: 0; }
+.tasks input[type='checkbox'], .check input { width: 16px; height: 16px; flex: none; accent-color: var(--arch); }
+.tasks .title { flex: 1; background: none; border-color: transparent; padding: 4px 6px; }
+.tasks .title:hover, .tasks .title:focus { border-color: var(--line); background: #1f2326; }
+.tasks .done .title { color: var(--dim); text-decoration: line-through; }
+.tasks input[type='date'], .task-list form input[type='date'] { width: 150px; flex: none; color-scheme: dark; padding: 4px 8px; }
+.tasks .late { color: var(--bad); }
+.tasks .link { flex: none; }
+.task-list { display: grid; gap: 14px; }
+.task-list form { display: flex; gap: 8px; }
+.progress { display: grid; gap: 4px; min-width: 200px; color: var(--dim); font-size: 12.5px; }
+form .check { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.task-list form button { flex: none; }

@@ -1,13 +1,17 @@
 import { moveProject, ordered, togglePin } from '../../shared/order'
 import { languageOf, setLanguage, switchLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
-import type { Chat, ChatMode, Folder, Project, Run, Store } from '../../shared/types'
+import { byDependencies } from '../../shared/order'
+import type { Chat, ChatMode, Folder, GitState, Group, Project, Run, Store, Task } from '../../shared/types'
 import { Connections } from './Connections'
 import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
 import { Links, newProject } from './Links'
-import { ProjectView } from './ProjectView'
+import { IdeaView } from './IdeaView'
+import { gitText, markdownOf, ProjectView } from './ProjectView'
+import { TasksPage } from './Tasks'
 
-type Dialog = { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
+type Start = { project: Project; command: string }
+type Dialog = { kind: 'group'; items: Start[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -46,10 +50,11 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
-  const [page, setPage] = useState<'projects' | 'connections' | 'links'>('projects')
+  const [page, setPage] = useState<'projects' | 'connections' | 'links' | 'tasks'>('projects')
   const [linkGroup, setLinkGroup] = useState<string | null>(null)
   const [runs, setRuns] = useState<Run[]>([])
   const [chats, setChats] = useState<Chat[]>([])
+  const [git, setGit] = useState<Record<string, GitState>>({})
   const search = useRef<HTMLInputElement>(null)
 
   const fail = (e: unknown) => setError(errorText(e))
@@ -114,6 +119,72 @@ export function App() {
       fail(e)
     }
   }
+
+  /** Запускает части группы: сначала те, от которых зависят другие */
+  async function startGroup(group: Group) {
+    try {
+      const members = byDependencies(group.projectIds, group.graph?.edges ?? []).map((id) => projects.find((p) => p.id === id)).filter((p) => p !== undefined)
+      const items: Start[] = []
+      for (const project of members.filter((p) => p.path)) {
+        const command = project.commands[0] ?? (await window.prorab.inspect(project.path)).commands.find((c) => c.kind === 'start')?.command
+        if (command && !runs.some((r) => r.projectId === project.id && r.command === command && r.running)) items.push({ project, command })
+      }
+      if (!items.length) return setError(tr('Нечего запускать: команд запуска нет, или всё уже работает'))
+      if (items.some((i) => !i.project.trusted)) return setDialog({ kind: 'group', items })
+      await startAll(items)
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  async function startAll(items: Start[]) {
+    for (const { project, command } of items) await window.prorab.start(project.id, command)
+  }
+
+  const setTasks = (projectId: string, tasks: Task[]) =>
+    void update((old) => ({ ...old, projects: old.projects.map((p) => (p.id === projectId ? { ...p, tasks } : p)) })).catch(fail)
+
+  function addIdea() {
+    const project: Project = {
+      id: crypto.randomUUID(), name: '', description: '', path: '', folderId, tags: [], localUrl: '', stagingUrl: '',
+      telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '',
+    }
+    setDialog({ kind: 'project', project, isNew: true, summary: '' })
+  }
+
+  /** Идея получила папку и стала обычным проектом */
+  async function giveFolder(id: string, path: string) {
+    const known = latest.current!.projects.find((p) => p.path.toLowerCase() === path.toLowerCase())
+    if (known) throw new Error(tr('Эта папка уже добавлена: {name}', { name: known.name }))
+    const { project: found } = await newProject(path, null)
+    await update((old) => ({
+      ...old,
+      projects: old.projects.map((p) => (p.id === id ? { ...p, path, tags: [...new Set([...p.tags, ...found.tags])], needs: found.needs, telegram: p.telegram || found.telegram, description: p.description || found.description } : p)),
+    }))
+  }
+
+  // Состояние git меняется и снаружи: в редакторе, терминале или после работы Claude
+  const busyCount = runs.filter((r) => r.running).length + chats.filter((c) => c.running).length
+  const paths = projects.map((p) => p.path).join('\n')
+  useEffect(() => {
+    if (!paths) return
+    let live = true
+    let busy = false
+    const refresh = () => {
+      if (busy || document.hidden) return
+      busy = true
+      // Подсказка второстепенная: если git не ответил, просто не показываем её
+      window.prorab.gitStates().then((s) => live && setGit(s), () => {}).finally(() => (busy = false))
+    }
+    refresh()
+    const timer = setInterval(refresh, 60_000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      live = false
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [paths, busyCount])
 
   async function addProject(ready?: string) {
     try {
@@ -217,18 +288,14 @@ export function App() {
               {f.name} <small>{projects.filter((p) => p.folderId === f.id).length}</small>
             </button>
           ))}
+          <button className="quiet" aria-label={tr('Новая папка')} title={tr('Новая папка')} onClick={() => setDialog({ kind: 'folder', folder: { id: crypto.randomUUID(), name: '', color: '#42B3C2' }, isNew: true })}>+</button>
         </nav>
         {folder && page === 'projects' && (
           <button className="quiet" onClick={() => setDialog({ kind: 'folder', folder, isNew: false })}>
             {tr('Изменить папку')}
           </button>
         )}
-        <button
-          className="quiet"
-          onClick={() => setDialog({ kind: 'folder', folder: { id: crypto.randomUUID(), name: '', color: '#42B3C2' }, isNew: true })}
-        >
-          {tr('Новая папка')}
-        </button>
+        <button className="quiet" aria-pressed={page === 'tasks'} onClick={() => setPage(page === 'tasks' ? 'projects' : 'tasks')}>{tr('Задачи')}</button>
         <button className="quiet" aria-pressed={page === 'links'} onClick={() => { setLinkGroup(null); setPage(page === 'links' ? 'projects' : 'links') }}>{tr('Связи')}</button>
         <button className="quiet" aria-pressed={page === 'connections'} onClick={() => setPage(page === 'connections' ? 'projects' : 'connections')}>{tr('Подключения')}</button>
         <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
@@ -248,7 +315,9 @@ export function App() {
         </p>
       )}
 
-      {page === 'links' ? (
+      {page === 'tasks' ? (
+        <TasksPage projects={projects} onChange={setTasks} onOpen={reveal} />
+      ) : page === 'links' ? (
         <Links
           key={linkGroup}
           groups={store.groups}
@@ -257,6 +326,8 @@ export function App() {
           initial={linkGroup}
           onError={fail}
           onOpen={reveal}
+          runs={runs}
+          onStart={(g) => void startGroup(g)}
           onSave={(change, added = []) =>
             update((old) => ({ ...old, groups: change(old.groups), projects: [...added, ...old.projects] }))
           }
@@ -271,20 +342,24 @@ export function App() {
           <div className="actions-row">
             <button className="primary" onClick={() => void addProject()}>{tr('Добавить проект')}</button>
             <button className="action" onClick={() => setPage('connections')}>{tr('Взять из GitHub или GitLab')}</button>
+            <button className="action" onClick={addIdea}>{tr('Записать идею')}</button>
           </div>
         </main>
       ) : (
         <div className="tiles">
           <section className="tile list">
             <h2>{tr('Проекты')}</h2>
-            <input
-              ref={search}
-              type="search"
-              placeholder={tr('Поиск')}
-              aria-label={tr('Поиск по проектам')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+            <div className="find">
+              <input
+                ref={search}
+                type="search"
+                placeholder={tr('Поиск')}
+                aria-label={tr('Поиск по проектам')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <button className="action" title={tr('Проект без папки: описание, функционал и задачи')} onClick={addIdea}>{tr('Идея')}</button>
+            </div>
             {tags.length > 0 && (
               <div className="tags" role="group" aria-label={tr('Теги')}>
                 {tags.map((t) => (
@@ -310,8 +385,14 @@ export function App() {
                     style={{ '--c': folders.find((f) => f.id === p.folderId)?.color } as React.CSSProperties}
                   >
                     <b>{p.name}</b>
-                    {runs.some((r) => r.projectId === p.id && r.running) && <em>{tr('запущен')}</em>}
-                    {chats.some((c) => c.projectId === p.id && c.running) && <em className="ai">claude</em>}
+                    <span className="marks">
+                      {git[p.id] && gitText(git[p.id]!) && (
+                        <i title={gitText(git[p.id]!)}>{git[p.id]!.ahead > 0 && `↑${git[p.id]!.ahead} `}{git[p.id]!.changed > 0 && `●${git[p.id]!.changed}`}</i>
+                      )}
+                      {!p.path && <em className="idea">{tr('идея')}</em>}
+                      {chats.some((c) => c.projectId === p.id && c.running) && <em className="ai">claude</em>}
+                      {runs.some((r) => r.projectId === p.id && r.running) && <em>{tr('запущен')}</em>}
+                    </span>
                     <span>{p.description || p.path}</span>
                   </button>
                   <button
@@ -335,7 +416,18 @@ export function App() {
             )}
             <footer><kbd>j</kbd><kbd>k</kbd> {tr('выбор')} <kbd>/</kbd> {tr('поиск')} <kbd>n</kbd> {tr('новый')}</footer>
           </section>
-          {selected ? (
+          {selected && !selected.path ? (
+            <IdeaView
+              key={selected.id}
+              project={selected}
+              folder={folders.find((f) => f.id === selected.folderId)}
+              markdown={markdownOf(fail)}
+              onEdit={() => setDialog({ kind: 'project', project: selected, isNew: false, summary: '' })}
+              onTasks={(tasks) => setTasks(selected.id, tasks)}
+              onFolder={(path) => giveFolder(selected.id, path)}
+              onError={fail}
+            />
+          ) : selected ? (
             <ProjectView
               key={selected.id + selected.path}
               project={selected}
@@ -344,6 +436,8 @@ export function App() {
               onError={fail}
               runs={runs.filter((r) => r.projectId === selected.id)}
               onStart={(command) => void start(selected, command)}
+              git={git[selected.id]}
+              onTasks={(tasks) => setTasks(selected.id, tasks)}
               chat={chats.find((c) => c.projectId === selected.id)}
               onSend={(prompt, mode) => sendChat(selected, prompt, mode)}
               onReset={() => window.prorab.resetChat(selected.id).then(() => setChats((old) => old.filter((c) => c.projectId !== selected.id)), fail)}
@@ -400,6 +494,22 @@ export function App() {
             dialog.run(project)
           }}
         />
+      )}
+      {dialog?.kind === 'group' && (
+        <Modal
+          title={tr('Запустить группу')}
+          submit={tr('Разрешить и запустить')}
+          onClose={() => setDialog(null)}
+          onSubmit={async () => {
+            const ids = dialog.items.map((i) => i.project.id)
+            await update((old) => ({ ...old, projects: old.projects.map((p) => (ids.includes(p.id) ? { ...p, trusted: true } : p)) }))
+            setDialog(null)
+            await startAll(dialog.items).catch(fail)
+          }}
+        >
+          <p>{tr('Prorab выполнит эти команды с вашими правами. Разрешайте, только если доверяете коду. Для этих проектов вопрос больше не появится.')}</p>
+          {dialog.items.map(({ project, command }) => <code key={project.id}>{project.name}: {command}</code>)}
+        </Modal>
       )}
       {dialog?.kind === 'act' && (
         <Modal

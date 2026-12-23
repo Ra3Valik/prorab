@@ -1,9 +1,9 @@
 import { tr } from '../shared/i18n.ts'
 import { existsSync, mkdtempSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AccountKind, GitCheck, GitSystem, Ping, Repo } from '../shared/types'
+import type { AccountKind, GitCheck, GitState, GitSystem, Ping, Repo } from '../shared/types'
 import { exec, type Result } from './exec.ts'
 import { parseWslPath } from './runner.ts'
 
@@ -21,12 +21,14 @@ export function gitBase(kind: AccountKind, input: string): string {
   return url.origin + url.pathname.replace(/\/+$/, '')
 }
 
-async function api(c: Credentials, path: string): Promise<any> {
+async function api(c: Credentials, path: string, body?: object): Promise<any> {
   const root = c.kind === 'gitlab' ? `${c.base}/api/v4` : c.base === 'https://github.com' ? 'https://api.github.com' : `${c.base}/api/v3`
   let response: Response
   try {
     response = await fetch(root + path, {
-      headers: { Authorization: `Bearer ${c.token}`, 'User-Agent': 'prorab' },
+      method: body ? 'POST' : 'GET',
+      body: body && JSON.stringify(body),
+      headers: { Authorization: `Bearer ${c.token}`, 'User-Agent': 'prorab', ...(body && { 'Content-Type': 'application/json' }) },
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),
     })
@@ -35,6 +37,7 @@ async function api(c: Credentials, path: string): Promise<any> {
   }
   if (response.status === 401) throw new Error(tr('Токен не подошёл: неверный, отозван или истёк'))
   if (response.status === 403) throw new Error(tr('Токену не хватает прав'))
+  if (body && (response.status === 422 || response.status === 400)) throw new Error(tr('Репозиторий с таким именем уже есть, или имя не подходит'))
   if (!response.ok) throw new Error(tr('{host} ответил ошибкой {status}', { host: new URL(c.base).host, status: response.status }))
   return response.json()
 }
@@ -66,25 +69,89 @@ export async function fetchRepos(c: Credentials): Promise<Repo[]> {
 
 const QUIET = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }
 
-/** Клонирует в parent/<имя>. Токен передаётся через окружение и не попадает ни в .git/config, ни в список процессов. */
+/** Вход по токену через окружение: он не попадает ни в .git/config, ни в список процессов */
+const tokenEnv = (c: Credentials) => ({
+  ...QUIET,
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: `http.${c.base}/.extraHeader`,
+  GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`${c.kind === 'gitlab' ? 'oauth2' : 'x-access-token'}:${c.token}`).toString('base64')}`,
+})
+
+/** Клонирует в parent/<имя> */
 export async function cloneRepo(c: Credentials, repoUrl: string, parent: string): Promise<string> {
   if (!repoUrl.startsWith(`${c.base}/`)) throw new Error(tr('Репозиторий с другого сервера'))
   const name = repoUrl.split('/').pop()!.replace(/\.git$/, '')
   if (!/^[\w.-]+$/.test(name) || /^\.+$/.test(name)) throw new Error(tr('Неподходящее имя репозитория'))
   const target = join(parent, name)
   if (existsSync(target)) throw new Error(tr('Папка {path} уже есть. Добавьте её как локальный проект', { path: target }))
-  const login = c.kind === 'gitlab' ? 'oauth2' : 'x-access-token'
   const { code, err } = await exec('git', ['clone', '--', repoUrl, target], {
     timeout: 30 * 60_000,
-    env: {
-      ...QUIET,
-      GIT_CONFIG_COUNT: '1',
-      GIT_CONFIG_KEY_0: `http.${c.base}/.extraHeader`,
-      GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`${login}:${c.token}`).toString('base64')}`,
-    },
+    env: tokenEnv(c),
   })
   if (code !== 0) throw new Error(err.trim().split('\n').pop() || tr('Не удалось клонировать'))
   return target
+}
+
+/** Новый проект: папка с README, первый коммит и, если дан аккаунт, репозиторий на сервере */
+export async function createRepo(c: Credentials | null, parent: string, name: string, isPrivate: boolean, readme: string): Promise<{ path: string; warning: string }> {
+  if (!/^\w[\w.-]*$/.test(name) || name.endsWith('.git')) throw new Error(tr('Неподходящее имя репозитория'))
+  if (parseWslPath(parent)) throw new Error(tr('Здесь нужна папка Windows. Для WSL создайте репозиторий сами и укажите папку'))
+  const target = join(parent, name)
+  if (existsSync(target)) throw new Error(tr('Папка {path} уже есть. Добавьте её как локальный проект', { path: target }))
+  const git = async (args: string[], env: Record<string, string> = QUIET) => {
+    const result = await exec('git', args, { cwd: target, env, timeout: 60_000 })
+    if (result.code !== 0) throw new Error(explainGit(result))
+  }
+  let url = ''
+  await mkdir(target)
+  try {
+    await writeFile(join(target, 'README.md'), readme)
+    await git(['init', '-q', '-b', 'main'])
+    await git(['add', 'README.md'])
+    await git(['commit', '-q', '-m', 'Initial commit'])
+    if (c) {
+      const made = c.kind === 'gitlab'
+        ? await api(c, '/projects', { name, path: name, visibility: isPrivate ? 'private' : 'public' })
+        : await api(c, '/user/repos', { name, private: isPrivate })
+      url = String(made.http_url_to_repo ?? made.clone_url)
+    }
+  } catch (e) {
+    // Папку создали только что сами, поэтому можно убрать
+    await rm(target, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+    throw e
+  }
+  if (!c) return { path: target, warning: '' }
+  try {
+    if (!url.startsWith(`${c.base}/`)) throw new Error(tr('Репозиторий с другого сервера'))
+    await git(['remote', 'add', 'origin', url])
+    await git(['push', '-q', '-u', 'origin', 'main'], tokenEnv(c))
+    return { path: target, warning: '' }
+  } catch (e) {
+    return { path: target, warning: tr('Репозиторий создан, но отправить в него первый коммит не вышло: {error}', { error: (e as Error).message }) }
+  }
+}
+
+export function parseStatus(output: string): GitState & { upstream: boolean } {
+  const lines = output.split('\n').filter(Boolean)
+  const [, ahead, behind] = output.match(/^# branch\.ab \+(\d+) -(\d+)/m) ?? []
+  return { changed: lines.filter((l) => !l.startsWith('#')).length, ahead: Number(ahead ?? 0), behind: Number(behind ?? 0), upstream: ahead !== undefined }
+}
+
+/** null, если это не git или он не ответил */
+export async function gitState(path: string): Promise<GitState | null> {
+  const wsl = parseWslPath(path)
+  // fsmonitor из настроек проекта мог бы запустить чужую программу
+  const args = ['-c', 'core.fsmonitor=false']
+  const git = (...rest: string[]) =>
+    wsl
+      ? exec('wsl.exe', ['-d', wsl.distro, '--cd', wsl.path, '--exec', 'env', 'GIT_OPTIONAL_LOCKS=0', 'git', ...args, ...rest])
+      : exec('git', [...args, ...rest], { cwd: path, env: { GIT_OPTIONAL_LOCKS: '0' } })
+  const status = await git('status', '--porcelain=v2', '--branch')
+  if (status.code !== 0) return null
+  const { upstream, ...state } = parseStatus(status.out)
+  // Ветку ещё не отправляли: считаем коммиты, которых нет ни в одной ветке сервера
+  if (!upstream && (await git('remote')).out.trim()) state.ahead = Number((await git('rev-list', '--count', 'HEAD', '--not', '--remotes')).out) || 0
+  return state
 }
 
 /** Запускает git без вопросов в самой системе или в дистрибутиве WSL */
