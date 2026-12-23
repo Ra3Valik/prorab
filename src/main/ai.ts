@@ -3,13 +3,15 @@ import { mkdir, readdir } from 'node:fs/promises'
 import { getLanguage, tr } from '../shared/i18n.ts'
 import type { Idea, Project } from '../shared/types'
 import { explainClaude, launchClaude } from './claude.ts'
+import { lastCommits } from './git.ts'
+import { cleanSvg } from './logo.ts'
 import { inspect, json, SKIP } from './inspect.ts'
 import { collectFacts } from './links.ts'
 import { killTree } from './runner.ts'
 
 const MODEL = 'claude-opus-5-6'
-/** Отвечает на запрос текстом. Модель видит только то, что в нём написано */
-export type Ask = (prompt: string) => Promise<string>
+/** Отвечает на запрос текстом. Модель видит только то, что в нём написано, и картинку png в base64 */
+export type Ask = (prompt: string, png?: string) => Promise<string>
 
 function explain(e: unknown): Error {
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Error(tr('Claude API не принял ключ: он просрочен или отозван. Замените его в «Подключениях»'))
@@ -28,7 +30,13 @@ export async function checkKey(apiKey: string, baseURL = 'https://api.anthropic.
   await new Anthropic({ apiKey, baseURL, maxRetries: 1, timeout: 20_000 }).models.retrieve(MODEL).catch((e) => { throw explain(e) })
 }
 
-export async function askApi(apiKey: string, prompt: string, baseURL = 'https://api.anthropic.com'): Promise<string> {
+/** Запрос с картинкой: сначала она, потом текст */
+const withImage = (prompt: string, png: string) => [
+  { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: png } },
+  { type: 'text' as const, text: prompt },
+]
+
+export async function askApi(apiKey: string, prompt: string, png?: string, baseURL = 'https://api.anthropic.com'): Promise<string> {
   try {
     const message = await new Anthropic({ apiKey, baseURL }).beta.messages
       .stream({
@@ -38,7 +46,7 @@ export async function askApi(apiKey: string, prompt: string, baseURL = 'https://
         // Если модель откажется из-за ложного срабатывания защиты, ответит запасная
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        messages: [{ role: 'user', content: prompt }],
+        messages: [{ role: 'user', content: png ? withImage(prompt, png) : prompt }],
       })
       .finalMessage()
     if (message.stop_reason === 'refusal') throw new Error(tr('Claude отказался отвечать на этот запрос'))
@@ -49,11 +57,11 @@ export async function askApi(apiKey: string, prompt: string, baseURL = 'https://
   }
 }
 
-export async function askCli(prompt: string, dir: string): Promise<string> {
+export async function askCli(prompt: string, dir: string, png?: string): Promise<string> {
   await mkdir(dir, { recursive: true })
   // Без инструментов, настроек и доступа к файлам: Claude видит только то, что мы передали
-  const args = ['--safe-mode', '--tools', '', '--no-session-persistence', '--output-format', 'json', '--model', 'sonnet']
-  const child = await launchClaude(args, dir, prompt)
+  const args = ['--safe-mode', '--tools', '', '--no-session-persistence', '--model', 'sonnet', ...(png ? ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['--output-format', 'json'])]
+  const child = await launchClaude(args, dir, png ? `${JSON.stringify({ type: 'user', message: { role: 'user', content: withImage(prompt, png) } })}\n` : prompt)
   return new Promise((resolve, reject) => {
     let out = ''
     let err = ''
@@ -63,7 +71,7 @@ export async function askCli(prompt: string, dir: string): Promise<string> {
     child.on('error', reject)
     child.on('close', () => {
       clearTimeout(timer)
-      const answer = json(out)
+      const answer = json(png ? (out.split('\n').find((l) => l.includes('"type":"result"')) ?? '') : out)
       if (typeof answer.result === 'string' && !answer.is_error) return resolve(answer.result)
       reject(new Error(explainClaude(String(answer.result || err.trim().split('\n').pop() || tr('Claude не ответил'))).slice(0, 300)))
     })
@@ -125,4 +133,31 @@ Return ONLY JSON: {"name": string, "description": string, "features": string}. "
   const next = { name: idea.name.trim() || line(answer.name, 80), description: line(answer.description, 300), features: features.trim().slice(0, 4000) }
   if (!next.name || !next.features) throw bad()
   return next
+}
+
+/** Черновик комментария к задаче. Отправляет его пользователь */
+export async function draftComment(ask: Ask, project: Project, task: { title: string; notes: string }, draft: string): Promise<string> {
+  const commits = project.path ? await lastCommits(project.path) : []
+  const text = await ask(
+    `Write a short comment for a task in a task tracker, from the developer who works on it, to colleagues. Say what has been done and what is left, only as far as the data shows it: use the developer's draft first, then commits that clearly relate to the task. Do not invent results, dates or promises. If the data shows nothing about progress, write one neutral sentence that the task is in progress. Two to four plain sentences, no greeting, no Markdown, in the language of the task title.
+Return ONLY the text of the comment. ${DATA}\n\n${JSON.stringify({ project: project.name, task, draft: draft.slice(0, 3000), commits })}`,
+  )
+  const clean = text.trim().slice(0, 4000)
+  if (!clean) throw bad()
+  return clean
+}
+
+/** Рисует картинку проекта в SVG. logo это data-адрес логотипа, который уже есть в проекте */
+export async function drawLogo(ask: Ask, project: Project, logo: string | null, wish: string): Promise<string> {
+  const [, kind, data = ''] = logo?.match(/^data:image\/(png|svg\+xml);base64,([\w+/=]+)$/) ?? []
+  const svg = kind === 'svg+xml' ? Buffer.from(data, 'base64').toString('utf8').slice(0, 20_000) : undefined
+  const answer = await ask(
+    `Draw a logo for the software project described below as one SVG. ${logo ? `Base it on the project's existing logo ${svg ? 'given in "logo"' : 'in the image'}: keep its idea and main colours, but redraw it in the style described here.` : 'The project has no logo, so invent a simple recognisable symbol from its name and purpose.'}
+Style: like the logos in a Linux terminal fetch tool. viewBox="0 0 160 160", flat shapes, bold strokes, at most 30 elements, two or three colours that read well on the dark background #2d3235, transparent background, a margin of 8 units. No text, gradients, filters, images, scripts, styles or external links. Follow "wish" if it describes the picture.
+Return ONLY the SVG code. ${DATA}\n\n${JSON.stringify({ name: project.name, description: project.description, features: project.features.slice(0, 1500), tags: project.tags, wish: wish.slice(0, 300), ...(svg && { logo: svg }) })}`,
+    kind === 'png' ? data : undefined,
+  )
+  const art = cleanSvg(answer)
+  if (!art) throw bad()
+  return art
 }

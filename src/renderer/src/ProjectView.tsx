@@ -4,21 +4,12 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { missingProgram } from '../../shared/log'
+import { Art } from './Art'
+import { FindSite } from './FindSite'
 import { ChatTab, prepare } from './ChatTab'
 import { FullButton, Splitter } from './Layout'
 import { TaskList } from './Tasks'
 import { STAGING, type Chat, type ChatMode, type Command, type Containers, type Folder, type GitState, type Group, type Inspection, type Ping, type Project, type Run, type ServerAccess, type Service, type Task, type ToolStatus, type View } from '../../shared/types'
-
-const CRANE = String.raw`
-     _|\____________
- ___/_|_\__________/
-|##|  |X|       |
-      |X|       |
-      |X|      _|_
-      |X|     |###|
-      |X|
-  ____|X|____
- /___________\ `.slice(1)
 
 /** Что не закоммичено и не отправлено. Пустая строка, если всё на сервере */
 export const gitText = ({ changed, ahead, behind }: GitState) =>
@@ -101,7 +92,7 @@ function Log({ run }: { run: Run }) {
 }
 
 /** Проверяет адрес при появлении. Чтобы проверить снова, меняйте key. */
-function PingStatus({ url, onError }: { url: string; onError(e: unknown): void }) {
+export function PingStatus({ url, onError }: { url: string; onError(e: unknown): void }) {
   const [ping, setPing] = useState<Ping | null>(null)
   useEffect(() => {
     window.prorab.ping(url).then(setPing, onError)
@@ -183,6 +174,7 @@ export function ProjectView(props: {
   onSend(prompt: string, mode: ChatMode, server: ServerAccess | null): void
   onStaging(remove: boolean): void
   onReset(): void
+  onPatch(patch: Partial<Project>): Promise<unknown>
   git: GitState | undefined
   onTasks(tasks: Task[]): void
   onAsana(asana: Project['asana']): Promise<void>
@@ -195,6 +187,8 @@ export function ProjectView(props: {
   const [checks, setChecks] = useState(0)
   const [access, setAccess] = useState<Ping | 'checking' | null>(null)
   const [shown, setShown] = useState<string | null>(null)
+  const [finding, setFinding] = useState(false)
+  const [login, setLogin] = useState<Ping | 'checking' | null>(null)
 
   useEffect(() => {
     let live = true
@@ -321,7 +315,7 @@ export function ProjectView(props: {
     <div className="stack" style={{ '--top': props.view.top ? `${props.view.top}px` : undefined } as React.CSSProperties}>
       <section className="tile fetch" style={{ '--c': folder?.color } as React.CSSProperties}>
         <h2>{tr('О проекте')}</h2>
-        <pre aria-hidden="true">{CRANE}</pre>
+        <Art project={project} onArt={async (art) => void (await props.onPatch({ art }))} />
         <div>
           <h1>{project.name}</h1>
           {project.description && <p>{project.description}</p>}
@@ -330,8 +324,12 @@ export function ProjectView(props: {
             <dt>{tr('Локально')}</dt><dd>{local.length ? <ul className="needs">{local.map((s) => <li key={s.url}>{address(s.url, s.name)}</li>)}</ul> : <>{unset}{main && <span className="dim">{tr(' или запустите проект, адрес найдётся сам')}</span>}</>}</dd>
             <dt>{tr('На сервере')}</dt><dd>{project.stagingUrl ? address(project.stagingUrl) : <>{unset}<span className="dim">{tr(', чтобы видеть, жив ли проект')}</span></>}{' '}
               {project.staging ? (
-                <><button className="link" onClick={() => props.onStaging(false)}>{tr('настроить')}</button>, <button className="link" onClick={() => props.onStaging(true)}>{tr('удалить стейджинг')}</button></>
-              ) : found?.branch && <button className="link" onClick={() => props.onStaging(false)}>{tr('создать стейджинг')}</button>}</dd>
+                <><button className="link" onClick={() => props.onStaging(false)}>{tr('настроить')}</button>, <button className="link" onClick={() => props.onStaging(true)}>{tr('удалить стейджинг')}</button>,{' '}
+                  {login === 'checking' ? <span className="dim">{tr('проверяю…')}</span> : login ? <span className={login.ok ? 'good' : 'bad'}>{project.staging.server}: {login.text}</span> : (
+                    <button className="link" title={tr('Пускает ли сервер с этого компьютера')} onClick={() => { setLogin('checking'); window.prorab.checkServer(project.staging!.server, false).then(setLogin, (e) => { setLogin(null); onError(e) }) }}>{tr('проверить доступ')}</button>
+                  )}</>
+              ) : <><button className="link" onClick={() => setFinding(true)}>{tr('найти на сервере')}</button>{found?.branch && <>, <button className="link" onClick={() => props.onStaging(false)}>{tr('создать стейджинг')}</button></>}</>}
+              {finding && <FindSite project={project} onClose={() => setFinding(false)} onPick={async (stagingUrl) => void (await props.onPatch({ stagingUrl }))} />}</dd>
             {needs.length > 0 && <><dt>{tr('Нужны')}</dt><dd><Needs key={needs.join()} ids={needs} onError={onError} /></dd></>}
             <dt>{tr('На диске')}</dt>
             <dd>

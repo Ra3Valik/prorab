@@ -139,15 +139,22 @@ export function parseStatus(output: string): GitState & { upstream: boolean } {
   return { changed: lines.filter((l) => !l.startsWith('#')).length, ahead: Number(ahead ?? 0), behind: Number(behind ?? 0), upstream: ahead !== undefined }
 }
 
-/** null, если это не git или он не ответил */
-export async function gitState(path: string): Promise<GitState | null> {
+/** Команда git в папке проекта, только для чтения */
+function gitOf(path: string) {
   const wsl = parseWslPath(path)
   // fsmonitor из настроек проекта мог бы запустить чужую программу
   const args = ['-c', 'core.fsmonitor=false']
-  const git = (...rest: string[]) =>
+  return (...rest: string[]) =>
     wsl
       ? exec('wsl.exe', ['-d', wsl.distro, '--cd', wsl.path, '--exec', 'env', 'GIT_OPTIONAL_LOCKS=0', 'git', ...args, ...rest])
       : exec('git', [...args, ...rest], { cwd: path, env: { GIT_OPTIONAL_LOCKS: '0' } })
+}
+
+export const lastCommits = async (path: string) => (await gitOf(path)('log', '-15', '--no-show-signature', '--format=%s')).out.split(/\r?\n/).filter(Boolean)
+
+/** null, если это не git или он не ответил */
+export async function gitState(path: string): Promise<GitState | null> {
+  const git = gitOf(path)
   const status = await git('status', '--porcelain=v2', '--branch')
   if (status.code !== 0) return null
   const { upstream, ...state } = parseStatus(status.out)

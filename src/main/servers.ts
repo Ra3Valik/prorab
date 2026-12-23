@@ -105,7 +105,7 @@ async function api(token: string, path: string, method = 'GET') {
     headers: { authorization: `Basic ${Buffer.from(`${token}:`).toString('base64')}`, accept: 'application/json' },
     signal: AbortSignal.timeout(20_000),
   })
-  if (response.status === 401 || response.status === 403) throw new Error(tr('Alwaysdata не принял ключ API'))
+  if (response.status === 401 || response.status === 403) throw new Error(tr('Alwaysdata не принял ключ API: он неверный, просрочен или отозван'))
   if (!response.ok) throw new Error(tr('Alwaysdata ответил ошибкой {status}', { status: response.status }))
   return response
 }
@@ -121,6 +121,7 @@ export function createHosting(file: () => string, crypt: Crypt) {
     renameSync(`${file()}.tmp`, file())
   }
   return {
+    aliases: () => Object.keys(readKeys(file())),
     /** null, если ключ ещё не подключён */
     async sites(alias: string): Promise<ServerItem[] | null> {
       const key = token(alias)

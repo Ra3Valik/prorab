@@ -29,9 +29,11 @@ export type Project = {
   repo: string
   staging: Staging | null
   /** Проект в Asana, откуда берутся задачи. mine: только назначенные мне */
-  asana: { id: string; name: string; mine: boolean } | null
+  asana: { id: string; name: string; mine: boolean; /** Не закрывать задачи в Asana, когда они сделаны здесь */ keep?: boolean } | null
   /** Описание на других языках, чтобы не переводить его второй раз */
   descriptions?: Partial<Record<Language, string>>
+  /** Своя картинка вместо крана, data:image/… */
+  art?: string
 }
 
 /** Стейджинг на своём сервере: папка ~/prorab/<name>, наружу открыт port, внутри это service и его порт target */
@@ -79,8 +81,10 @@ export type View = {
   full: '' | 'card' | 'work'
   /** Крестик прячет окно в трей */
   tray: boolean
+  /** Кто будит базу Supabase: ssh:<сервер>, задание в Claude или сам пользователь. Пусто: никто */
+  awake: '' | 'claude' | 'own' | `ssh:${string}`
 }
-export const DEFAULT_VIEW: View = { start: '', side: 'full', list: 0, top: 0, commands: 0, full: '', tray: true }
+export const DEFAULT_VIEW: View = { start: '', side: 'full', list: 0, top: 0, commands: 0, full: '', tray: true, awake: '' }
 
 export type Command = {
   kind: 'setup' | 'start' | 'test' | 'pipeline' | 'staging' | 'other'
@@ -115,6 +119,9 @@ export type ChatItem = { kind: 'user' | 'text' | 'tool' | 'denied' | 'error'; te
 export type Chat = { projectId: string; running: boolean; session: string | null; items: ChatItem[]; asks: ChatAsk[] }
 /** Claude ждёт разрешения. rule: что запомнится, если разрешить навсегда */
 export type ChatAsk = { id: string; title: string; text: string; rule: string }
+
+/** Адрес, который сервер отдаёт наружу */
+export type Site = { name: string; url: string }
 
 export type Ping = { ok: boolean; text: string }
 
@@ -201,6 +208,18 @@ export type Api = {
   asanaTasks(projectId: string, mine: boolean): Promise<AsanaTask[]>
   /** Ставит или снимает отметку «сделано» в самой Asana */
   asanaComplete(taskId: string, done: boolean): Promise<void>
+  asanaComment(taskId: string, text: string): Promise<void>
+  /** Черновик комментария. draft это то, что уже написал пользователь */
+  draftComment(projectId: string, taskId: string, draft: string): Promise<string>
+  /** Логотип, который лежит в самом проекте */
+  projectLogo(projectId: string): Promise<string | null>
+  pickLogo(): Promise<string | null>
+  drawLogo(projectId: string, logo: string | null, wish: string): Promise<string>
+  findSites(alias: string): Promise<Site[]>
+  /** Ежедневный запрос к Supabase в crontab сервера */
+  setCron(alias: string, on: boolean): Promise<void>
+  /** Текст задания для Claude с тем же запросом */
+  pingTask(): Promise<string>
   /** Новая версия Prorab или null */
   checkUpdate(): Promise<string | null>
   installUpdate(): Promise<void>
@@ -251,6 +270,8 @@ export type Api = {
   inspectServer(alias: string): Promise<ServerState>
   serverLogs(alias: string, kind: ServerItem['kind'], name: string): Promise<string>
   restartItem(alias: string, kind: ServerItem['kind'], name: string): Promise<void>
+  /** Серверы, для которых сохранён ключ API */
+  hostingKeys(): Promise<string[]>
   hostingSites(alias: string): Promise<ServerItem[] | null>
   connectHosting(alias: string, key: string): Promise<void>
   disconnectHosting(alias: string): Promise<void>

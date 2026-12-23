@@ -21,13 +21,13 @@ function Meter({ label, share, text }: { label: string; share: number | null; te
   )
 }
 
-export function ServerView({ server, onBack, onError }: { server: Server; onBack(): void; onError(e: unknown): void }) {
+export function ServerView({ server, askKey, onBack, onError }: { server: Server; /** Сразу спросить ключ API хостинга */ askKey: boolean; onBack(): void; onError(e: unknown): void }) {
   const { alias } = server
   const [state, setState] = useState<ServerState | null>(null)
   const [sites, setSites] = useState<ServerItem[] | null>(null)
   const [busy, setBusy] = useState(true)
   const [log, setLog] = useState<{ title: string; text: string | null } | null>(null)
-  const [form, setForm] = useState<'key' | ServerItem | null>(null)
+  const [form, setForm] = useState<'key' | ServerItem | null>(askKey ? 'key' : null)
   const [key, setKey] = useState('')
   const title = (item: ServerItem) => (item.kind === 'site' ? item.text : item.name)
 
@@ -128,8 +128,9 @@ export function ServerView({ server, onBack, onError }: { server: Server; onBack
           <label>
             {tr('Токен доступа')}
             <input type="password" value={key} required autoFocus autoComplete="off" onChange={(e) => setKey(e.target.value)} />
-            <small>{tr('Создайте его в панели Alwaysdata: профиль, раздел управления токенами. Токен шифруется и остаётся только на этом компьютере.')}</small>
+            <small>{tr('Токен шифруется и остаётся только на этом компьютере. С ним Prorab покажет ваши сайты и сможет их перезапускать.')}</small>
           </label>
+          <p><button type="button" className="link" onClick={() => void window.prorab.openUrl('https://admin.alwaysdata.com/token/')}>{tr('Создать токен в панели Alwaysdata')}</button></p>
         </Modal>
       )}
       {form && form !== 'key' && (

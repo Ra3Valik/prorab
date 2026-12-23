@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0
+
+- Replace the crane on a project card: take the logo from the project, choose a file or let Claude draw one.
+- Find out where a project already runs: Prorab lists the sites on a server and checks each address from your computer.
+- Check that this computer can log in to the server of a staging.
+- Asana: a clear window with search over projects and tasks, an option to leave tasks open in Asana, and comments that Claude can draft for you.
+- Keep a free Supabase project awake: Prorab adds a daily request to cron on your server or gives you a ready task for Claude.
+- The Alwaysdata API key can be connected right from the list of servers.
+
 ## 0.13.0
 
 - Claude asks before it runs a command: allow once, always allow in this project, or deny.

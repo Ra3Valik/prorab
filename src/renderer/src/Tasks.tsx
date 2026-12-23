@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { tr } from '../../shared/i18n'
-import { Modal } from './forms'
+import { AsanaRow, CommentForm } from './Asana'
 import { doneCount, newTask, sorted, term, type Term } from '../../shared/tasks'
-import type { AsanaProject, Project, Task } from '../../shared/types'
+import type { Project, Task } from '../../shared/types'
 
 type Change = (tasks: Task[]) => void
 
-function TaskRow({ task, tasks, project, onChange, onOpen, onClaude }: { onClaude?(task: Task): void; task: Task; tasks: Task[]; project?: string; onChange: Change; onOpen?(): void }) {
+function TaskRow({ task, tasks, project, onChange, onOpen, onClaude, onComment }: { onClaude?(task: Task): void; onComment?(task: Task): void; task: Task; tasks: Task[]; project?: string; onChange: Change; onOpen?(): void }) {
   const patch = (next: Partial<Task>) => onChange(tasks.map((t) => (t.id === task.id ? { ...t, ...next } : t)))
   return (
     <li className={task.done ? 'done' : undefined}>
@@ -34,6 +34,7 @@ function TaskRow({ task, tasks, project, onChange, onOpen, onClaude }: { onClaud
         onChange={(e) => patch({ due: e.target.value || null })}
       />
       {onClaude && !task.done && <button className="link" title={tr('Откроется вкладка Claude с готовым запросом')} onClick={() => onClaude(task)}>{tr('Поручить Claude')}</button>}
+      {onComment && task.asana && <button className="link" onClick={() => onComment(task)}>{tr('Комментарий')}</button>}
       {task.asana ? (
         <button className="link" title={tr('Открыть задачу в Asana')} onClick={() => void window.prorab.openUrl(`https://app.asana.com/0/0/${task.asana}`)}>Asana</button>
       ) : <button className="quiet" aria-label={tr('Удалить задачу {title}', { title: task.title })} title={tr('Удалить')} onClick={() => onChange(tasks.filter((t) => t.id !== task.id))}>×</button>}
@@ -56,6 +57,9 @@ export function TaskList({ project, onChange, onAsana, onError, onClaude }: { on
   const [ideas, setIdeas] = useState<string[] | 'wait' | null>(null)
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
+  const [query, setQuery] = useState('')
+  const [comment, setComment] = useState<Task | null>(null)
+  const shown = sorted(tasks).filter((t) => t.title.toLowerCase().includes(query.trim().toLowerCase()))
   return (
     <div className="task-list">
       {tasks.length > 0 && <Progress tasks={tasks} />}
@@ -92,7 +96,9 @@ export function TaskList({ project, onChange, onAsana, onError, onClaude }: { on
           {ideas === 'wait' ? tr('Claude думает…') : tr('Предложить задачи с Claude')}
         </button>
       )}
-      <ul className="tasks">{sorted(tasks).map((t) => <TaskRow key={t.id} task={t} tasks={tasks} onChange={onChange} onClaude={onClaude} />)}</ul>
+      {tasks.length > 8 && <input type="search" value={query} placeholder={tr('Найти задачу')} aria-label={tr('Найти задачу')} onChange={(e) => setQuery(e.target.value)} />}
+      <ul className="tasks">{shown.map((t) => <TaskRow key={t.id} task={t} tasks={tasks} onChange={onChange} onClaude={onClaude} onComment={setComment} />)}</ul>
+      {comment && <CommentForm project={project} task={comment} onClose={() => setComment(null)} />}
     </div>
   )
 }
@@ -138,59 +144,5 @@ export function TasksPage(props: { projects: Project[]; onChange(projectId: stri
         </section>
       )}
     </main>
-  )
-}
-
-/** Привязка к Asana. Пока она не подключена, ничего не показывает */
-function AsanaRow({ asana, onAsana, onError }: { asana: Project['asana']; onAsana(asana: Project['asana']): Promise<void>; onError(e: unknown): void }) {
-  const [connected, setConnected] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [list, setList] = useState<AsanaProject[] | null>(null)
-  const [chosen, setChosen] = useState('')
-  const [mine, setMine] = useState(true)
-  const run = (work: Promise<unknown>) => {
-    setBusy(true)
-    void work.catch(onError).finally(() => setBusy(false))
-  }
-  useEffect(() => {
-    window.prorab.services().then((s) => {
-      setConnected(s.asana)
-      if (s.asana && asana) run(onAsana(asana))
-    }, onError)
-  }, [])
-  if (!connected) return asana && <p className="dim">{tr('Задачи связаны с Asana, но на этом компьютере она не подключена.')}</p>
-  return (
-    <>
-      {asana ? (
-        <div className="controls">
-          <span>{tr('Asana: {name}', { name: asana.name })}{asana.mine && `, ${tr('только мои')}`}</span>
-          <button className="link" disabled={busy} onClick={() => run(onAsana(asana))}>{busy ? tr('Обновляю…') : tr('Обновить')}</button>
-          <button className="link" disabled={busy} title={tr('Задачи из Asana пропадут отсюда, в самой Asana ничего не изменится')} onClick={() => run(onAsana(null))}>{tr('Отвязать')}</button>
-        </div>
-      ) : (
-        <button className="link" disabled={busy} onClick={() => run(window.prorab.asanaProjects().then(setList))}>{busy ? tr('Загружаю…') : tr('Взять задачи из Asana')}</button>
-      )}
-      {list && (
-        <Modal
-          title={tr('Задачи из Asana')}
-          submit={tr('Связать')}
-          onClose={() => setList(null)}
-          onSubmit={async () => {
-            await onAsana({ id: chosen, name: list.find((p) => p.id === chosen)!.name, mine })
-            setList(null)
-          }}
-        >
-          <label>
-            {tr('Проект в Asana')}
-            <select value={chosen} required autoFocus onChange={(e) => setChosen(e.target.value)}>
-              <option value="">{tr('Выберите проект')}</option>
-              {list.map((p) => <option key={p.id} value={p.id}>{p.name}, {p.workspace}</option>)}
-            </select>
-          </label>
-          <label className="check"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{tr('Только назначенные мне')}</label>
-          <p className="dim">{tr('Название и срок меняются в Asana. Отметка о выполнении здесь сразу закроет задачу и там.')}</p>
-        </Modal>
-      )}
-    </>
   )
 }

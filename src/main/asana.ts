@@ -4,13 +4,13 @@ import type { AsanaProject, AsanaTask } from '../shared/types'
 const API = 'https://app.asana.com/api/1.0'
 type Json = Record<string, any>
 
-/** Asana по личному токену. Пишем туда только одно: отметку «сделано» */
+/** Asana по личному токену. Пишем туда только отметку «сделано» и комментарии, которые отправил пользователь */
 export function createAsana(token: () => string | null) {
-  async function request(path: string, key: string, body?: object): Promise<Json> {
+  async function request(path: string, key: string, body?: object, method = 'PUT'): Promise<Json> {
     let response: Response
     try {
       response = await fetch(`${API}${path}`, {
-        method: body ? 'PUT' : 'GET',
+        method: body ? method : 'GET',
         headers: { authorization: `Bearer ${key}`, accept: 'application/json', ...(body && { 'content-type': 'application/json' }) },
         body: body && JSON.stringify({ data: body }),
         signal: AbortSignal.timeout(20_000),
@@ -64,6 +64,14 @@ export function createAsana(token: () => string | null) {
       return list
         .filter((t) => !t.completed && String(t.name).trim() && (!me || t.assignee?.gid === me.data.gid))
         .map((t) => ({ id: String(t.gid), title: String(t.name), due: /^\d{4}-\d\d-\d\d$/.test(t.due_on) ? t.due_on : null }))
+    },
+    async notes(taskId: string): Promise<{ title: string; notes: string }> {
+      const { data } = await request(`/tasks/${checkId(taskId)}?opt_fields=name,notes`, key())
+      return { title: String(data.name), notes: String(data.notes ?? '').slice(0, 6000) }
+    },
+    async comment(taskId: string, text: string) {
+      if (!text.trim()) throw new Error(tr('Напишите текст комментария'))
+      await request(`/tasks/${checkId(taskId)}/stories`, key(), { text: text.trim() }, 'POST')
     },
     async complete(taskId: string, done: boolean) {
       await request(`/tasks/${checkId(taskId)}`, key(), { completed: done })

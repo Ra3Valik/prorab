@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import schema from '../../../supabase/schema.sql?raw'
-import type { CloudAccount, Services as State } from '../../shared/types'
+import type { CloudAccount, Services as State, View } from '../../shared/types'
 import { Modal } from './forms'
+import { KeepAwake } from './KeepAwake'
 
 export type ServicesProps = {
   cloud: CloudAccount | null
@@ -10,6 +11,9 @@ export type ServicesProps = {
   onSync(): Promise<void>
   /** Вошли или вышли */
   onCloud(): Promise<void>
+  /** Кто будит базу, чтобы Supabase её не остановил */
+  awake: View['awake']
+  onAwake(awake: View['awake']): Promise<void>
   onError(e: unknown): void
   /** Что не так с сохранёнными ключами */
   access: Record<string, string>
@@ -17,10 +21,10 @@ export type ServicesProps = {
 }
 
 /** Подключения к внешним сервисам по ключу */
-export function Services({ onError, cloud, cloudError, onSync, onCloud, access, onAccess }: ServicesProps) {
+export function Services({ onError, cloud, cloudError, onSync, onCloud, access, onAccess, awake, onAwake }: ServicesProps) {
   const [syncing, setSyncing] = useState(false)
   const [state, setState] = useState<State | null>(null)
-  const [form, setForm] = useState<'claude' | 'asana' | 'cloud' | null>(null)
+  const [form, setForm] = useState<'claude' | 'asana' | 'cloud' | 'awake' | null>(null)
   const load = () => window.prorab.services().then(setState, onError)
   const problem = (name: string) => access[name] && <span className="bad">{access[name]}</span>
   useEffect(() => void load(), [])
@@ -41,6 +45,16 @@ export function Services({ onError, cloud, cloudError, onSync, onCloud, access, 
           {cloud && <button className="quiet" title={tr('Проекты останутся и здесь, и в облаке')} onClick={() => void window.prorab.cloudDisconnect().then(onCloud).catch(onError)}>{tr('Выйти')}</button>}
           {(!cloud || cloudError === tr('Войдите в облако заново')) && <button className="action" onClick={() => setForm('cloud')}>{tr('Войти')}</button>}
         </li>
+        {cloud && (
+          <li>
+            <div>
+              <b>{tr('Чтобы база не засыпала')}</b>
+              {awake ? <span className="good">{awake === 'claude' ? tr('Запрос отправляет задание в Claude') : awake === 'own' ? tr('Вы настроили это сами') : tr('Запрос раз в день отправляет сервер {name}', { name: awake.slice(4) })}</span>
+                : <span className="bad">{tr('Не настроено. Через неделю без запросов Supabase остановит бесплатный проект.')}</span>}
+            </div>
+            <button className={awake ? 'quiet' : 'action'} onClick={() => setForm('awake')}>{awake ? tr('Изменить') : tr('Настроить')}</button>
+          </li>
+        )}
         <li>
           <div>
             <b>Claude</b>
@@ -72,6 +86,7 @@ export function Services({ onError, cloud, cloudError, onSync, onCloud, access, 
           )}
         </li>
       </ul>
+      {form === 'awake' && <KeepAwake awake={awake} onClose={() => setForm(null)} onDone={onAwake} />}
       {form === 'cloud' && <CloudForm url={cloud?.url ?? ''} email={cloud?.email ?? ''} onClose={() => setForm(null)} onDone={async () => { await onCloud(); await onSync(); setForm(null) }} />}
       {form === 'asana' && <AsanaForm onClose={() => setForm(null)} onDone={async () => { await load(); onAccess(); setForm(null) }} />}
       {form === 'claude' && <KeyForm onClose={() => setForm(null)} onDone={async () => { await load(); onAccess(); setForm(null) }} />}

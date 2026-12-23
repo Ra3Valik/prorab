@@ -30,10 +30,11 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Tests** in one click.
 - **Unfinished work at a glance.** The list shows which projects have uncommitted changes or commits you have not pushed.
 - **Tasks** with due dates in every project, and one list of everything that is due.
-- **Asana.** Link a project to Asana, and its open tasks appear next to your own. Completing one here completes it in Asana.
+- **Asana.** Link a project to Asana, and its open tasks appear next to your own. Completing one here completes it in Asana, unless you turn that off. Claude can draft a comment for a task, and you send it.
 - **Project ideas.** Write down a description, key features and tasks before there is any code. When you are ready, Prorab creates the folder, the README and a GitHub or GitLab repository.
 - **Local pipelines.** Run GitHub Actions and GitLab CI in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker. Image builds can be tried without pushing them.
 - **Claude Code in a project.** Write a prompt, choose whether Claude may only read, edit files or also run commands, and follow the work. When Claude needs to run a command, Prorab shows it and asks you. The same conversation can be continued in a terminal. Requires [Claude Code](https://claude.com/claude-code).
+- **Project pictures.** Use the logo from the project, your own file, or let Claude draw one in place of the crane.
 - **Suggestions from Claude.** Translate project descriptions, draft a README, get a list of next tasks or develop an idea. Works through Claude Code or with your own Claude API key.
 - **Sync between devices.** Projects, folders, ideas, tasks and groups follow you to every computer through your own free [Supabase](https://supabase.com) project. On a new computer one button clones a project and shows what its README says about installation.
 - **Links between projects.** Group the parts of one system, start them together and get a diagram of what depends on what. Prorab finds links in `.env.example`, Compose files and packages, and Claude Code can add the rest.
@@ -44,6 +45,7 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **WSL.** Projects under `\\wsl.localhost` run inside their own distribution.
 - **Server overview.** Open a server from `~/.ssh/config` to see its load, memory, disk, containers and services, read logs and restart what is stuck. Alwaysdata hosting is supported too: logs over SSH, sites through its API.
 - **Staging on your own server.** Pick a server with Docker and Prorab deploys the last commit there: from your Compose file, a Dockerfile, `package.json` or plain HTML. Only one port is opened, databases stay closed. An idea without code gets a page with its description. Update or delete the staging with one button.
+- **Find a running copy.** Prorab lists the sites of a server from Docker, open ports, nginx, Apache, Caddy or Alwaysdata, checks them from your computer and saves the right address to the project.
 - **Claude on a server.** Let Claude look at a server while it works on a project, or allow it to run commands there.
 - **Address checks.** See whether the project responds locally and on its server, and how fast. The local address is taken from the log. For Docker Compose projects Prorab lists every web page the containers expose, such as the site and the RabbitMQ dashboard.
 - **Telegram bots and Mini Apps.** Links are picked up from the README or `.env.example`, so you can open the bot or its Mini App straight from the project.
@@ -76,7 +78,7 @@ Everything lives in `~/prorab/<name>` on the server. The site is served over pla
 3. In Prorab open **Connections → Cloud**, enter the project address and its public key (`sb_publishable_…` or `anon`), and create an account.
 4. On your other devices log in with the same address, key, email and password.
 
-Supabase pauses free projects that nobody uses for a week. A scheduled job that calls the `prorab_ping` function keeps the project awake:
+Supabase pauses free projects that nobody uses for a week. To prevent that, press **Set up** next to **Keep the database awake** in Connections. Prorab can add a daily request to cron on one of your servers, or give you the text of a scheduled task for Claude. The request itself looks like this:
 
 ```bash
 curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/prorab_ping" -H "apikey: $SUPABASE_KEY"
@@ -181,6 +183,8 @@ git push --follow-tags
 - Prompts in a project go to Claude Code with your own account. It can read the project's files and applies your Claude Code settings. What it may change depends on the mode you choose, and Prorab shows you every action that needs a confirmation. "Always in this project" adds a rule to the project's `.claude/settings.local.json`.
 - Opening a server only reads its state. Nothing is restarted without your confirmation. The Alwaysdata API key is encrypted and stays on your computer.
 - When you ask Claude to analyze links, write a README or suggest tasks, it gets README excerpts, file and package names, variable names, server addresses and your tasks. Code, `.env` files and variable values are not passed. Without an API key the request goes through Claude Code, with a key it goes to the Claude API and is billed to your account. The key is encrypted like other tokens.
+- When Claude draws a picture, it gets the project's name, description, features, tags and logo. For an Asana comment it gets the task, your draft and the subjects of the last 15 commits. Nothing is posted until you press Send.
+- The daily request for Supabase stores the project address and its public key in crontab on the server you choose. Other cron jobs are not changed.
 - HTML inside a README is not rendered.
 - Credentials embedded in a git remote URL are never shown, and `.env` files are never read.
 - A corrupted data file is kept as a copy instead of being overwritten.

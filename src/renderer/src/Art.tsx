@@ -1,0 +1,63 @@
+import { useEffect, useState } from 'react'
+import { tr } from '../../shared/i18n'
+import type { Project } from '../../shared/types'
+import { errorText, Modal } from './forms'
+
+const CRANE = String.raw`
+     _|\____________
+ ___/_|_\__________/
+|##|  |X|       |
+      |X|       |
+      |X|      _|_
+      |X|     |###|
+      |X|
+  ____|X|____
+ /___________\ `.slice(1)
+
+/** Из облака могла прийти и обычная ссылка, а картинка с чужого сайта выдала бы, что вы открыли проект */
+export const isArt = (art: string | undefined): art is string => /^data:image\/(png|svg\+xml);base64,/.test(art ?? '')
+
+/** Картинка проекта: своя или кран */
+export function Art({ project, onArt }: { project: Project; onArt(art: string): Promise<void> }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button className="art" aria-label={tr('Картинка проекта')} title={tr('Сменить картинку')} onClick={() => setOpen(true)}>
+        {isArt(project.art) ? <img src={project.art} alt="" /> : <pre aria-hidden="true">{CRANE}</pre>}
+      </button>
+      {open && <ArtForm project={project} onClose={() => setOpen(false)} onArt={onArt} />}
+    </>
+  )
+}
+
+function ArtForm({ project, onClose, onArt }: { project: Project; onClose(): void; onArt(art: string): Promise<void> }) {
+  const [art, setArt] = useState(isArt(project.art) ? project.art : '')
+  const [logo, setLogo] = useState<string | null>(null)
+  const [wish, setWish] = useState('')
+  const [drawing, setDrawing] = useState(false)
+  const [problem, setProblem] = useState('')
+  useEffect(() => void window.prorab.projectLogo(project.id).then(setLogo, () => {}), [])
+  const take = (work: Promise<string | null>) => {
+    setProblem('')
+    return work.then((next) => next && setArt(next), (e) => setProblem(errorText(e)))
+  }
+  return (
+    <Modal title={tr('Картинка проекта')} submit={tr('Сохранить')} onClose={onClose} onSubmit={async () => { await onArt(art); onClose() }}>
+      <div className="art-preview">{art ? <img src={art} alt={tr('Выбранная картинка')} /> : <pre aria-hidden="true">{CRANE}</pre>}</div>
+      <div className="controls">
+        {logo && <button type="button" className="action" onClick={() => setArt(logo)}>{tr('Логотип из проекта')}</button>}
+        <button type="button" className="action" onClick={() => void take(window.prorab.pickLogo())}>{tr('Выбрать файл')}</button>
+        {art && <button type="button" className="quiet" onClick={() => setArt('')}>{tr('Вернуть кран')}</button>}
+      </div>
+      <label>
+        {tr('Пожелания к рисунку')}
+        <input value={wish} maxLength={300} placeholder={tr('Например: велосипед, две линии, без текста')} onChange={(e) => setWish(e.target.value)} />
+        <small>{logo ? tr('Claude нарисует картинку по мотивам логотипа из проекта. Он получит логотип, название и описание.') : tr('Логотипа в проекте нет, поэтому Claude придумает его сам по названию и описанию.')}</small>
+      </label>
+      <button type="button" className="action" disabled={drawing} onClick={() => { setDrawing(true); void take(window.prorab.drawLogo(project.id, logo, wish)).finally(() => setDrawing(false)) }}>
+        {drawing ? tr('Claude рисует…') : tr('Нарисовать с Claude')}
+      </button>
+      {problem && <p className="bad" role="alert">{problem}</p>}
+    </Modal>
+  )
+}

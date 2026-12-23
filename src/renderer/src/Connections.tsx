@@ -6,7 +6,7 @@ import { ServerView } from './ServerView'
 import { Services, type ServicesProps } from './Services'
 
 type Props = { onError(e: unknown): void; onCloned(path: string): void }
-type CloudProps = Pick<ServicesProps, 'cloud' | 'cloudError' | 'onSync' | 'onCloud'>
+type CloudProps = Pick<ServicesProps, 'cloud' | 'cloudError' | 'onSync' | 'onCloud' | 'awake' | 'onAwake'>
 type Form = 'account' | 'server' | 'key' | { identity: GitSystem } | { trust: string; prints: string[] }
 
 export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps) {
@@ -20,6 +20,10 @@ export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps)
   const [opened, setOpened] = useState<Account | null>(null)
   const [copied, setCopied] = useState('')
   const [server, setServer] = useState<Server | null>(null)
+  const [asKey, setAsKey] = useState(false)
+  const [withKey, setWithKey] = useState<string[] | null>(null)
+  // Список обновляется и после возвращения со страницы сервера, где ключ могли подключить
+  useEffect(() => void window.prorab.hostingKeys().then(setWithKey, () => {}), [server])
 
   const [access, setAccess] = useState<Record<string, string>>({})
   // Проверяем молча: без сети ошибка здесь ни о чём не говорит
@@ -50,7 +54,7 @@ export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps)
 
   const copy = (key: SshKey) => window.prorab.copy(key.publicKey).then(() => setCopied(key.name), onError)
 
-  if (server) return <ServerView server={server} onBack={() => setServer(null)} onError={onError} />
+  if (server) return <ServerView server={server} askKey={asKey} onBack={() => { setServer(null); setAsKey(false) }} onError={onError} />
   return (
     <main className="connections">
       <Services onError={onError} access={access} onAccess={loadAccess} {...cloud} />
@@ -91,6 +95,7 @@ export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps)
                   <span>{s.user && `${s.user}@`}{s.host}{s.port !== 22 && `:${s.port}`}</span>
                   {result && <span className={result.text === tr('проверяю…') ? '' : result.ok ? 'good' : 'bad'}>{result.text}</span>}
                 </div>
+                {withKey && !withKey.includes(s.alias) && /\.alwaysdata\.(net|com)$/i.test(s.host) && <button className="action" onClick={() => { setAsKey(true); setServer(s) }}>{tr('Подключить ключ API')}</button>}
                 {result?.unknown && (
                   <button className="quiet" onClick={() => window.prorab.fingerprints(s.alias).then((prints) => setForm({ trust: s.alias, prints }), onError)}>
                     {tr('Познакомиться')}

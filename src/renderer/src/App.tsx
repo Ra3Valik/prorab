@@ -6,6 +6,7 @@ import { applyCloud, same, toCloud, type Cloud } from '../../shared/cloud'
 import { DEFAULT_VIEW, STAGING, type View, type Chat, type ChatMode, type CloudAccount, type Folder, type GitState, type Group, type Project, type Run, type ServerAccess, type Store, type Task } from '../../shared/types'
 import { Connections } from './Connections'
 import { InstallForm } from './InstallForm'
+import { isArt } from './Art'
 import { initials, SideButton, Splitter } from './Layout'
 import { mergeAsana } from '../../shared/tasks'
 import { StagingForm } from './StagingForm'
@@ -232,8 +233,9 @@ export function App() {
     update((old) => ({ ...old, projects: old.projects.map((p) => (p.id === projectId ? { ...p, ...change(p) } : p)) }))
 
   async function setTasks(projectId: string, tasks: Task[]) {
-    const old = latest.current!.projects.find((p) => p.id === projectId)?.tasks ?? []
-    const ticked = tasks.filter((t) => t.asana && old.some((o) => o.id === t.id && o.done !== t.done))
+    const before = latest.current!.projects.find((p) => p.id === projectId)
+    const old = before?.tasks ?? []
+    const ticked = tasks.filter((t) => t.asana && !before?.asana?.keep && old.some((o) => o.id === t.id && o.done !== t.done))
     try {
       await patchProject(projectId, () => ({ tasks }))
       for (const t of ticked) await window.prorab.asanaComplete(t.asana!, t.done)
@@ -250,7 +252,7 @@ export function App() {
     const incoming = asana && (await window.prorab.asanaTasks(asana.id, asana.mine))
     await patchProject(projectId, (p) => {
       const own = asana?.id === p.asana?.id && asana?.mine === p.asana?.mine ? p.tasks : p.tasks.filter((t) => !t.asana)
-      return { asana, tasks: incoming ? mergeAsana(own, incoming) : own }
+      return { asana, tasks: incoming ? mergeAsana(own, incoming, asana?.keep) : own }
     })
   }
 
@@ -462,6 +464,8 @@ export function App() {
         <Connections
           onError={fail}
           onCloned={(path) => void addProject(path)}
+          awake={layout.awake}
+          onAwake={async (awake) => void (await update((old) => ({ ...old, view: { ...old.view, awake } })))}
           cloud={cloud}
           cloudError={cloudError}
           onSync={syncNow}
@@ -519,7 +523,7 @@ export function App() {
                     onClick={() => setSelectedId(p.id)}
                     style={{ '--c': folders.find((f) => f.id === p.folderId)?.color } as React.CSSProperties}
                   >
-                    <span className="logo" aria-hidden="true">{initials(p.name)}</span>
+                    <span className="logo" aria-hidden="true">{isArt(p.art) ? <img src={p.art} alt="" /> : initials(p.name)}</span>
                     <b>{p.name}</b>
                     <span className="marks">
                       {git[p.id] && gitText(git[p.id]!) && (
@@ -561,6 +565,7 @@ export function App() {
               project={selected}
               folder={folders.find((f) => f.id === selected.folderId)}
               markdown={markdownOf(fail)}
+              onPatch={(patch) => patchProject(selected.id, () => patch)}
               onEdit={() => setDialog({ kind: 'project', project: selected, isNew: false, summary: '' })}
               onTasks={(tasks) => void setTasks(selected.id, tasks)}
               onAsana={(asana) => syncAsana(selected.id, asana)}
@@ -586,6 +591,7 @@ export function App() {
               onTasks={(tasks) => void setTasks(selected.id, tasks)}
               onAsana={(asana) => syncAsana(selected.id, asana)}
               chat={chats.find((c) => c.projectId === selected.id)}
+              onPatch={(patch) => patchProject(selected.id, () => patch)}
               onSend={(prompt, mode, server) => sendChat(selected, prompt, mode, server)}
               onStaging={(remove) => setDialog({ kind: remove ? 'unstage' : 'staging', project: selected })}
               onReset={() => window.prorab.resetChat(selected.id).then(() => setChats((old) => old.filter((c) => c.projectId !== selected.id)), fail)}

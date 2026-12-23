@@ -1,13 +1,16 @@
 import { languageOf, setLanguage, tr } from '../shared/i18n.ts'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, Notification, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, shell, Tray } from 'electron'
 import icon from '../../build/icons/48x48.png?asset'
 import { existsSync, writeFileSync } from 'node:fs'
 import { access, readdir, writeFile } from 'node:fs/promises'
+import { pingCommand, setCron } from './cron'
 import { exec, freshPath } from './exec'
+import { findLogo, readLogo } from './logo'
+import { findSites } from './sites'
 import { join } from 'node:path'
 import { STAGING, type Api, type GitState, type Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
-import { askApi, askCli, checkKey, draftReadme, suggestIdea, suggestTasks, translate, type Ask } from './ai'
+import { drawLogo, draftComment, askApi, askCli, checkKey, draftReadme, suggestIdea, suggestTasks, translate, type Ask } from './ai'
 import { fetchLogin } from './git'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
 import { createAsana } from './asana'
@@ -71,9 +74,18 @@ const cloud = createCloud(() => join(app.getPath('userData'), 'cloud.json'), sec
 /** Папка для проектов из настроек, с неё начинаются окна выбора */
 const startDir = () => loadStore(storeFile()).store.projectsDir || undefined
 
-const ask: Ask = (prompt) => {
+const ask: Ask = (prompt, png) => {
   const key = secrets.get('claude')
-  return key ? askApi(key, prompt) : askCli(prompt, join(app.getPath('userData'), 'claude'))
+  return key ? askApi(key, prompt, png) : askCli(prompt, join(app.getPath('userData'), 'claude'), png)
+}
+
+/** Уменьшает картинку: она лежит в списке проектов и ездит между устройствами */
+function shrink(file: string): string | null {
+  const image = nativeImage.createFromPath(file)
+  if (image.isEmpty()) return null
+  const { width, height } = image.getSize()
+  const side = Math.max(width, height)
+  return (side > 256 ? image.resize({ width: Math.round((width * 256) / side), height: Math.round((height * 256) / side), quality: 'best' }) : image).toDataURL()
 }
 
 const actDir = () => join(app.getPath('userData'), 'act')
@@ -268,6 +280,41 @@ const api: Api = {
   },
   async asanaTasks(projectId, mine) {
     return asana.tasks(String(projectId), mine === true)
+  },
+  async asanaComment(taskId, text) {
+    await asana.comment(String(taskId), String(text))
+  },
+  async draftComment(projectId, taskId, draft) {
+    return draftComment(ask, findProject(projectId), await asana.notes(String(taskId)), String(draft))
+  },
+  async projectLogo(projectId) {
+    const { path } = findProject(projectId)
+    const file = path && (await findLogo(path))
+    return file ? readLogo(file, shrink) : null
+  },
+  async pickLogo() {
+    const { filePaths } = await dialog.showOpenDialog(window!, { properties: ['openFile'], filters: [{ name: tr('Картинки'), extensions: ['svg', 'png', 'jpg', 'jpeg'] }] })
+    return filePaths[0] ? readLogo(filePaths[0], shrink) : null
+  },
+  async drawLogo(projectId, logo, wish) {
+    return drawLogo(ask, findProject(projectId), logo === null ? null : String(logo), String(wish))
+  },
+  async findSites(alias) {
+    if (/\.alwaysdata\.(net|com)$/i.test(listServers().find((s) => s.alias === alias)?.host ?? '')) {
+      const sites = await hosting.sites(alias)
+      if (!sites) throw new Error(tr('Чтобы увидеть сайты Alwaysdata, подключите его ключ API: «Подключения», раздел «Серверы»'))
+      return sites.flatMap((s) => s.text.replace(/ \([^)]*\)$/, '').split(', ')).filter((a) => /^[\w.-]+\.[a-z]+(\/|$)/i.test(a)).map((a) => ({ name: a, url: `https://${a}` }))
+    }
+    return findSites(alias)
+  },
+  async setCron(alias, on) {
+    await setCron(alias, on ? pingCommand(cloud.ping()) : null)
+  },
+  async pingTask() {
+    return tr('Выполни команду и напиши мне, только если она завершилась ошибкой:\n\n{command}', { command: pingCommand(cloud.ping()) })
+  },
+  async hostingKeys() {
+    return hosting.aliases()
   },
   async asanaComplete(taskId, done) {
     await asana.complete(String(taskId), done === true)

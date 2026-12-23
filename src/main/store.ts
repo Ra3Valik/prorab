@@ -43,7 +43,7 @@ export function assertStore(v: unknown): asserts v is Store {
             Array.isArray(g.graph.edges) &&
             g.graph.edges.every((e) => hasStrings(e, ['from', 'to', 'label', 'source'])))),
     ) &&
-    hasStrings(v.view, ['start', 'side', 'full']) &&
+    hasStrings(v.view, ['start', 'side', 'full', 'awake']) &&
     ['list', 'top', 'commands'].every((k) => Number.isFinite((v.view as Record<string, unknown>)[k])) &&
     isObject(v.pins) &&
     Object.values(v.pins).every((ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string')) &&

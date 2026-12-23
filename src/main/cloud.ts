@@ -87,6 +87,11 @@ export function createCloud(file: () => string, secrets: Secrets) {
   }
 
   return {
+    /** Адрес и открытый ключ для запроса, который будит базу */
+    ping() {
+      const { url, key } = current()
+      return { url, key }
+    },
     account(): CloudAccount | null {
       const saved = read()
       return saved && { url: saved.url, email: saved.email, at: saved.at }

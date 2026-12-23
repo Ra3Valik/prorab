@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { tr } from '../../shared/i18n'
+import { Art } from './Art'
 import { FullButton, Splitter } from './Layout'
 import type { Account, Folder, Project, Task, View } from '../../shared/types'
 import { Modal } from './forms'
@@ -12,6 +13,7 @@ export function IdeaView(props: {
   onView(patch: Partial<View>): void
   folder: Folder | undefined
   markdown(text: string): ReactNode
+  onPatch(patch: Partial<Project>): Promise<unknown>
   onEdit(): void
   onTasks(tasks: Task[]): void
   onAsana(asana: Project['asana']): Promise<void>
@@ -26,6 +28,7 @@ export function IdeaView(props: {
     <div className="stack" style={{ '--top': props.view.top ? `${props.view.top}px` : undefined } as React.CSSProperties}>
       <section className="tile fetch idea" style={{ '--c': props.folder?.color } as React.CSSProperties}>
         <h2>{away ? tr('Проект на другом устройстве') : tr('Идея')}</h2>
+        <Art project={project} onArt={async (art) => void (await props.onPatch({ art }))} />
         <div>
           <h1>{project.name}</h1>
           {project.description && <p>{project.description}</p>}

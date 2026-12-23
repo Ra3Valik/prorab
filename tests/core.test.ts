@@ -7,13 +7,16 @@ import { test } from 'node:test'
 import { inspect, installGuide, isThin, originUrl, summarize } from '../src/main/inspect.ts'
 import { createServer } from 'node:http'
 import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros, createRepo, gitState, parseStatus } from '../src/main/git.ts'
+import { cronScript, pingCommand } from '../src/main/cron.ts'
+import { cleanSvg, findLogo, readLogo } from '../src/main/logo.ts'
+import { parseSites } from '../src/main/sites.ts'
 import { findCompose } from '../src/main/compose.ts'
 import { freshPath, joinPath } from '../src/main/exec.ts'
 import { missingProgram } from '../src/shared/log.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { moveProject, ordered, togglePin, byDependencies } from '../src/shared/order.ts'
 import { mergeAsana, newTask, sorted, term } from '../src/shared/tasks.ts'
-import { askApi, checkKey, draftReadme, suggestIdea, suggestTasks, translate } from '../src/main/ai.ts'
+import { drawLogo, askApi, checkKey, draftReadme, suggestIdea, suggestTasks, translate } from '../src/main/ai.ts'
 import { applyCloud, merge3, toCloud, type Cloud } from '../src/shared/cloud.ts'
 import { composeFile, planStaging } from '../src/main/staging.ts'
 import { createSecrets } from '../src/main/secrets.ts'
@@ -149,7 +152,10 @@ test('запуск, код выхода и остановка вместе с д
   runner.stopAll()
   await until(() => find('node long.js')?.running === false)
   assert.equal(find('node long.js')!.stopped, true)
-  assert.throws(() => process.kill(pid, 0))
+  // Осиротевший процесс исчезает не сразу: его ещё должна убрать система
+  const alive = () => { try { return process.kill(pid, 0) } catch { return false } }
+  for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal(alive(), false)
 })
 
 test('адрес из лога', () => {
@@ -524,13 +530,13 @@ test('Claude API: запрос, отказ, неверный ключ', async ()
   try {
     await checkKey('good', url)
     await assert.rejects(checkKey('bad', url), /не принял ключ/)
-    assert.equal(await askApi('good', 'q', url), 'привет')
+    assert.equal(await askApi('good', 'q', undefined, url), 'привет')
     assert.deepEqual([seen.model, seen.fallbacks, seen.stream, seen.thinking], ['claude-opus-5-6', 'default', true, undefined])
     assert.match(seen.beta, /server-side-fallback-2026-07-01/)
     stop = 'refusal'
-    await assert.rejects(askApi('good', 'q', url), /отказался/)
+    await assert.rejects(askApi('good', 'q', undefined, url), /отказался/)
     stop = 'max_tokens'
-    await assert.rejects(askApi('good', 'q', url), /оборвался/)
+    await assert.rejects(askApi('good', 'q', undefined, url), /оборвался/)
   } finally {
     server.close()
   }
@@ -672,4 +678,57 @@ test('описание помнит оба языка', () => {
   const ru = switchLanguage(store, 'ru')
   assert.equal(ru.projects[0]!.description, 'Трекер')
   assert.equal(switchLanguage(ru, 'en').projects[0]!.description, 'Tracker')
+})
+
+test('логотип: ищется в проекте, от Claude принимается только безопасный SVG', async () => {
+  const dir = temp()
+  assert.equal(await findLogo(dir), null)
+  mkdirSync(join(dir, 'public'))
+  writeFileSync(join(dir, 'public', 'favicon.ico'), 'x')
+  writeFileSync(join(dir, 'public', 'logo.svg'), '<svg/>')
+  assert.equal(await findLogo(dir), join(dir, 'public', 'logo.svg'))
+  assert.equal(await readLogo(join(dir, 'public', 'logo.svg'), () => null), 'data:image/svg+xml;base64,PHN2Zy8+')
+  await assert.rejects(readLogo(join(dir, 'public', 'favicon.ico'), () => null))
+  const good = cleanSvg('Вот:\n<svg viewBox="0 0 1 1"><path d="M0 0"/><use href="#a"/></svg>')!
+  assert.match(Buffer.from(good.split(',')[1]!, 'base64').toString(), /^<svg xmlns=/)
+  for (const evil of ['<script>1</script>', '<g onload="x()"/>', '<image href="https://a.b/c.png"/>', '<use href="https://a.b"/>', '<rect fill="url(https://a.b)"/>']) assert.equal(cleanSvg(`<svg>${evil}</svg>`), null)
+  let seen: unknown[] = []
+  const ask = async (...args: unknown[]) => ((seen = args), '<svg></svg>')
+  const project = { name: 'x', description: '', features: '', tags: [], tasks: [], path: '' } as unknown as Project
+  await drawLogo(ask, project, 'data:image/png;base64,AAAA', 'кот')
+  assert.equal(seen[1], 'AAAA')
+  await drawLogo(ask, project, null, '')
+  assert.ok(seen[1] === undefined && String(seen[0]).includes('no logo'))
+})
+
+test('сайты на сервере', () => {
+  const out = ['#docker', 'web|0.0.0.0:8080->80/tcp, [::]:8080->80/tcp|a=1,rule=Host(`shop.test.ru`)', 'db|0.0.0.0:5432->5432/tcp|', 'inner|127.0.0.1:3000->3000/tcp|', 'tls|0.0.0.0:443->443/tcp|',
+    '#names', '  server_name api.site.io www.site.io _;', 'ServerName old.site.io', '#caddy', 'https://blog.site.io, notes.site.io {', '#ports', 'LISTEN 0 511 *:3000 *:* users:(("node",pid=1,fd=2))', 'LISTEN 0 1 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=2))', 'LISTEN 0 1 127.0.0.1:9000 0.0.0.0:*', 'LISTEN 0 1 0.0.0.0:8080 0.0.0.0:* users:(("docker-proxy",pid=1,fd=2))'].join('\n')
+  assert.deepEqual(parseSites(out, '203.0.113.5').map((s) => s.url), ['https://api.site.io/', 'https://blog.site.io/', 'http://203.0.113.5:3000/', 'https://notes.site.io/', 'https://old.site.io/', 'https://shop.test.ru/', 'https://203.0.113.5/', 'http://203.0.113.5:8080/', 'https://www.site.io/'])
+})
+
+test('cron: чужие задания остаются, повтор не добавляет строк', { skip: process.platform === 'win32' && 'нужен bash' }, () => {
+  const dir = temp()
+  // Вместо настоящих crontab и curl подставные
+  writeFileSync(join(dir, 'crontab'), '#!/bin/sh\nif [ "$1" = "-l" ]; then [ -f "$HOME/tab" ] && cat "$HOME/tab" || { echo "no crontab for x" >&2; exit 1; }; else cat > "$HOME/tab.new" && mv "$HOME/tab.new" "$HOME/tab"; fi\n', { mode: 0o755 })
+  writeFileSync(join(dir, 'curl'), '#!/bin/sh\nexit ${CURL_CODE:-0}\n', { mode: 0o755 })
+  const sh = (script: string, extra = {}) => execFileSync('bash', ['-c', script], { env: { ...process.env, HOME: dir, PATH: `${dir}:${process.env.PATH}`, ...extra }, stdio: 'pipe' })
+  const tab = () => readFileSync(join(dir, 'tab'), 'utf8')
+  const on = cronScript(pingCommand({ url: 'https://a.supabase.co', key: 'sb_publishable_x' }))
+  sh(on)
+  assert.match(tab(), /^23 6 \* \* \* curl .*'apikey: sb_publishable_x' >\/dev\/null 2>&1 # prorab-ping\n$/)
+  writeFileSync(join(dir, 'tab'), `5 4 * * * backup\n${tab()}`)
+  sh(on)
+  assert.equal(tab().trim().split('\n').length, 2)
+  sh(cronScript(null))
+  assert.equal(tab(), '5 4 * * * backup\n')
+  assert.throws(() => sh(on, { CURL_CODE: '7' }))
+  assert.equal(tab(), '5 4 * * * backup\n')
+  assert.throws(() => pingCommand({ url: "https://a'; rm", key: 'x' }))
+})
+
+test('Asana: сделанное здесь остаётся сделанным, если там не закрываем', () => {
+  const task: Task = { id: 'a', title: 'раз', done: true, due: null, asana: '1' }
+  assert.equal(mergeAsana([task], [{ id: '1', title: 'раз', due: null }], true)[0]!.done, true)
+  assert.equal(mergeAsana([task], [{ id: '1', title: 'раз', due: null }])[0]!.done, false)
 })
