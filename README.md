@@ -42,6 +42,8 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Git health.** See the git version and identity in Windows and every WSL distribution. Change the identity, and test that commits and pushes work in each of them without sending anything.
 - **WSL.** Projects under `\\wsl.localhost` run inside their own distribution.
 - **Server overview.** Open a server from `~/.ssh/config` to see its load, memory, disk, containers and services, read logs and restart what is stuck. Alwaysdata hosting is supported too: logs over SSH, sites through its API.
+- **Staging on your own server.** Pick a server with Docker and Prorab deploys the last commit there: from your Compose file, a Dockerfile, `package.json` or plain HTML. Only one port is opened, databases stay closed. An idea without code gets a page with its description. Update or delete the staging with one button.
+- **Claude on a server.** Let Claude look at a server while it works on a project, or allow it to run commands there.
 - **Address checks.** See whether the project responds locally and on its server, and how fast. The local address is taken from the log. For Docker Compose projects Prorab lists every web page the containers expose, such as the site and the RabbitMQ dashboard.
 - **Telegram bots and Mini Apps.** Links are picked up from the README or `.env.example`, so you can open the bot or its Mini App straight from the project.
 - **README viewer.** If a README is missing or very short, Prorab offers a draft. Nothing is written until you save it.
@@ -57,6 +59,13 @@ The interface is inspired by Arch Linux tiling setups: folders act as workspaces
 ![Diagram of what depends on what in a group of projects](docs/links.png)
 
 ![Git accounts, servers and SSH keys](docs/connections.png)
+
+### What staging needs
+
+- A server from `~/.ssh/config` that accepts your key, with Docker and Compose 2.24 or newer.
+- A project in git with at least one commit. Uncommitted files are not deployed.
+
+Everything lives in `~/prorab/<name>` on the server. The site is served over plain HTTP on its own port. If you need a domain and HTTPS, point your reverse proxy at that port.
 
 ### Setting up sync
 
@@ -142,7 +151,7 @@ git push --follow-tags
 - [x] **Claude Code in projects:** send a prompt to a local project from Prorab and follow the work
 - [x] **Your servers:** see and control a VPS or shared hosting from Prorab
 - [x] **AI:** ideas, project analysis, README drafts and translation of project descriptions via Claude Code CLI or the Claude API
-- [ ] **Staging:** create staging environments on your own servers, also right from an idea
+- [x] **Staging:** create staging environments on your own servers, also right from an idea
 - [ ] **Distribution:** auto-updates, macOS and Linux builds
 - [ ] **Asana** integration
 
@@ -152,6 +161,8 @@ git push --follow-tags
 - The interface is sandboxed and can only call a fixed set of actions.
 - Access tokens are encrypted by the operating system and stored only on your computer. They are never written to a repository's git config. Private SSH keys are never read.
 - Sync sends project names, descriptions, tags, addresses, tasks, commands and repository links to your Supabase project, where row level security keeps them readable only by your account. Folder paths, tokens, keys and permissions to run commands stay on the computer, and a command that arrives from another device needs your confirmation before it runs.
+- A staging deployment stops if the project would open any port other than the one you chose. Its `.env` is stored only on the server. Prorab never touches a server folder that it did not create for the same project.
+- With view-only access to a server Claude gets three ready-made actions: overview, logs and reading files. Files that usually hold secrets are refused. This list cannot cover every case, so do not give access to a server whose files Claude must not see. In the mode that allows running commands, Claude Code acts as you on your own computer.
 - Local pipelines run in containers without access to Docker, your GitHub token or files listed in `.gitignore`. The download of act is verified by checksum.
 - Prompts in a project go to Claude Code with your own account. It can read the project's files and applies your Claude Code settings. What it may change depends on the mode you choose, and actions that would need a confirmation are denied.
 - Opening a server only reads its state. Nothing is restarted without your confirmation. The Alwaysdata API key is encrypted and stays on your computer.

@@ -18,4 +18,4 @@ const csp: Plugin = {
   ],
 }
 
-export default defineConfig({ main: {}, preload: {}, renderer: { plugins: [react(), csp] } })
+export default defineConfig({ main: { build: { rollupOptions: { input: { index: 'src/main/index.ts', mcp: 'src/main/mcp.ts' } } } }, preload: {}, renderer: { plugins: [react(), csp] } })

@@ -281,6 +281,7 @@ export async function newProject(path: string, folderId: string | null): Promise
       features: '',
       placed: true,
       repo: found.remote ?? '',
+      staging: null,
     },
   }
 }

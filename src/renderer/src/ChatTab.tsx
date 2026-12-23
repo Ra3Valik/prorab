@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { tr } from '../../shared/i18n'
-import type { Chat, ChatMode, Project } from '../../shared/types'
+import type { Chat, ChatMode, Project, Server, ServerAccess } from '../../shared/types'
 
 /** Недописанный текст и режим живут, пока открыто приложение */
 const drafts = new Map<string, string>()
 let lastMode: ChatMode = 'edit'
+/** Доступ к серверу помним отдельно для каждого проекта и не дольше, чем открыто приложение */
+const accesses = new Map<string, ServerAccess>()
 
 /** Анализ проекта: только чтение, код видит сам Claude Code */
 const PRESETS = [
@@ -16,13 +18,21 @@ export function ChatTab(props: {
   project: Project
   chat: Chat | undefined
   markdown(text: string): ReactNode
-  onSend(prompt: string, mode: ChatMode): void
+  onSend(prompt: string, mode: ChatMode, server: ServerAccess | null): void
   onReset(): void
   onError(e: unknown): void
 }) {
   const { project, chat, onError } = props
   const [text, setText] = useState(drafts.get(project.id) ?? '')
   const [mode, setMode] = useState(lastMode)
+  const [servers, setServers] = useState<Server[]>([])
+  const [server, setServer] = useState(accesses.get(project.id) ?? null)
+  useEffect(() => void window.prorab.servers().then(setServers, onError), [])
+  const allow = (value: ServerAccess | null) => {
+    if (value) accesses.set(project.id, value)
+    else accesses.delete(project.id)
+    setServer(value)
+  }
   const list = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const running = chat?.running ?? false
@@ -38,7 +48,7 @@ export function ChatTab(props: {
   const send = () => {
     if (running || !text.trim()) return
     follow.current = true
-    props.onSend(text.trim(), mode)
+    props.onSend(text.trim(), mode, server)
   }
   // Поле очищаем, только когда сообщение ушло: пользователь мог отказаться в окне доверия
   const count = chat?.items.filter((i) => i.kind === 'user').length ?? 0
@@ -93,6 +103,18 @@ export function ChatTab(props: {
             <option value="edit">{tr('Менять файлы')}</option>
             <option value="full">{tr('Менять файлы и запускать команды')}</option>
           </select>
+          {servers.length > 0 && (
+            <select value={server?.alias ?? ''} aria-label={tr('Сервер для Claude')} onChange={(e) => allow(e.target.value ? { alias: e.target.value, full: false } : null)}>
+              <option value="">{tr('Без сервера')}</option>
+              {servers.map((s) => <option key={s.alias} value={s.alias}>{tr('Сервер {name}', { name: s.alias })}</option>)}
+            </select>
+          )}
+          {server && (
+            <select value={server.full ? 'full' : 'read'} aria-label={tr('Что можно Claude на сервере')} onChange={(e) => allow({ ...server, full: e.target.value === 'full' })}>
+              <option value="read">{tr('только смотреть')}</option>
+              <option value="full">{tr('любые команды на сервере')}</option>
+            </select>
+          )}
           <span className="space" />
           {!!chat?.items.length && !running && <button type="button" className="quiet" onClick={props.onReset}>{tr('Новый разговор')}</button>}
           <button

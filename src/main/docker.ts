@@ -4,7 +4,7 @@ import { exec } from './exec.ts'
 import { parseWslPath } from './runner.ts'
 
 /** Порты баз и очередей. Их не опрашиваем: MySQL после оборванных соединений блокирует хост. */
-const NOT_WEB = new Set([22, 25, 1025, 1433, 1521, 2181, 3306, 5432, 5671, 5672, 6379, 9092, 11211, 27017, 33060])
+export const NOT_WEB = new Set([22, 25, 1025, 1433, 1521, 2181, 3306, 5432, 5671, 5672, 6379, 9092, 11211, 27017, 33060])
 const FORMAT = ['ID', 'Ports', 'Label "com.docker.compose.service"', 'Label "com.docker.compose.project.working_dir"']
   .map((field) => `{{.${field}}}`)
   .join('\t')

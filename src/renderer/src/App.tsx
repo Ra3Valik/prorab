@@ -3,9 +3,10 @@ import { languageOf, setLanguage, switchLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { byDependencies } from '../../shared/order'
 import { applyCloud, same, toCloud, type Cloud } from '../../shared/cloud'
-import type { Chat, ChatMode, CloudAccount, Folder, GitState, Group, Project, Run, Store, Task } from '../../shared/types'
+import { STAGING, type Chat, type ChatMode, type CloudAccount, type Folder, type GitState, type Group, type Project, type Run, type ServerAccess, type Store, type Task } from '../../shared/types'
 import { Connections } from './Connections'
 import { InstallForm } from './InstallForm'
+import { StagingForm } from './StagingForm'
 import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
 import { Links, newProject } from './Links'
 import { IdeaView } from './IdeaView'
@@ -13,7 +14,7 @@ import { gitText, markdownOf, ProjectView } from './ProjectView'
 import { TasksPage } from './Tasks'
 
 type Start = { project: Project; command: string }
-type Dialog = { kind: 'install'; project: Project } | { kind: 'installed'; project: Project; guide: string; setup: string | null } | { kind: 'group'; items: Start[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
+type Dialog = { kind: 'install' | 'staging' | 'unstage'; project: Project } | { kind: 'installed'; project: Project; guide: string; setup: string | null } | { kind: 'group'; items: Start[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -166,13 +167,13 @@ export function App() {
     return () => clearTimeout(timer)
   }, [online, store])
 
-  function sendChat(project: Project, prompt: string, mode: ChatMode) {
-    if (!project.trusted) return setDialog({ kind: 'trust', project, command: 'claude', run: (p) => sendChat(p, prompt, mode) })
-    window.prorab.sendChat(project.id, prompt, mode).catch(fail)
+  function sendChat(project: Project, prompt: string, mode: ChatMode, server: ServerAccess | null) {
+    if (!project.trusted) return setDialog({ kind: 'trust', project, command: 'claude', run: (p) => sendChat(p, prompt, mode, server) })
+    window.prorab.sendChat(project.id, prompt, mode, server).catch(fail)
   }
 
   async function start(project: Project, command: string) {
-    if (!project.trusted) return setDialog({ kind: 'trust', project, command, run: (p) => void start(p, command) })
+    if (!project.trusted && command !== STAGING) return setDialog({ kind: 'trust', project, command, run: (p) => void start(p, command) })
     try {
       if (await window.prorab.needsAct(project.id, command)) return setDialog({ kind: 'act', project, command })
       await window.prorab.start(project.id, command)
@@ -208,7 +209,7 @@ export function App() {
   function addIdea() {
     const project: Project = {
       id: crypto.randomUUID(), name: '', description: '', path: '', folderId, tags: [], localUrl: '', stagingUrl: '',
-      telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', placed: false, repo: '',
+      telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', placed: false, repo: '', staging: null,
     }
     setDialog({ kind: 'project', project, isNew: true, summary: '' })
   }
@@ -498,7 +499,10 @@ export function App() {
               markdown={markdownOf(fail)}
               onEdit={() => setDialog({ kind: 'project', project: selected, isNew: false, summary: '' })}
               onTasks={(tasks) => setTasks(selected.id, tasks)}
-              onFolder={(path) => giveFolder(selected.id, path)}
+              onFolder={async (path, staging) => {
+                await giveFolder(selected.id, path)
+                if (staging) setDialog({ kind: 'staging', project: latest.current!.projects.find((p) => p.id === selected.id)! })
+              }}
               onInstall={() => setDialog({ kind: 'install', project: selected })}
               onError={fail}
             />
@@ -514,7 +518,8 @@ export function App() {
               git={git[selected.id]}
               onTasks={(tasks) => setTasks(selected.id, tasks)}
               chat={chats.find((c) => c.projectId === selected.id)}
-              onSend={(prompt, mode) => sendChat(selected, prompt, mode)}
+              onSend={(prompt, mode, server) => sendChat(selected, prompt, mode, server)}
+              onStaging={(remove) => setDialog({ kind: remove ? 'unstage' : 'staging', project: selected })}
               onReset={() => window.prorab.resetChat(selected.id).then(() => setChats((old) => old.filter((c) => c.projectId !== selected.id)), fail)}
               groups={store.groups.filter((g) => g.projectIds.includes(selected.id))}
               projects={projects}
@@ -591,6 +596,34 @@ export function App() {
         >
           <p>{tr('Prorab выполнит эти команды с вашими правами. Разрешайте, только если доверяете коду. Для этих проектов вопрос больше не появится.')}</p>
           {dialog.items.map(({ project, command }) => <code key={project.id}>{project.name}: {command}</code>)}
+        </Modal>
+      )}
+      {dialog?.kind === 'staging' && (
+        <StagingForm
+          project={dialog.project}
+          changed={git[dialog.project.id]?.changed ?? 0}
+          onClose={() => setDialog(null)}
+          onDone={async (staging, stagingUrl, env) => {
+            const { id } = dialog.project
+            await update((old) => ({ ...old, projects: old.projects.map((p) => (p.id === id ? { ...p, staging, stagingUrl } : p)) }))
+            await window.prorab.deployStaging(id, env)
+            setDialog(null)
+          }}
+        />
+      )}
+      {dialog?.kind === 'unstage' && (
+        <Modal
+          title={tr('Удалить стейджинг')}
+          submit={tr('Удалить с сервера')}
+          onClose={() => setDialog(null)}
+          onSubmit={async () => {
+            const { id, stagingUrl } = dialog.project
+            await window.prorab.removeStaging(id)
+            await update((old) => ({ ...old, projects: old.projects.map((p) => (p.id === id ? { ...p, staging: null, stagingUrl: p.stagingUrl === stagingUrl ? '' : p.stagingUrl } : p)) }))
+            setDialog(null)
+          }}
+        >
+          <p>{tr('На сервере {server} исчезнут контейнеры стейджинга, его база данных и папка ~/prorab/{name}. Проект на компьютере и всё остальное на сервере останутся.', { server: dialog.project.staging?.server ?? '', name: dialog.project.staging?.name ?? '' })}</p>
         </Modal>
       )}
       {dialog?.kind === 'install' && (

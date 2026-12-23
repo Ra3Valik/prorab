@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tr } from '../shared/i18n.ts'
-import type { Chat, ChatItem, ChatMode } from '../shared/types'
+import type { Chat, ChatItem, ChatMode, ServerAccess } from '../shared/types'
 import { exec } from './exec.ts'
 import { killTree, parseWslPath } from './runner.ts'
 
@@ -46,6 +46,13 @@ const MODES: Record<ChatMode, string[]> = {
  */
 const WSL_EDIT = ['--tools', 'Read,Grep,Glob,Edit,Write,NotebookEdit', '--strict-mcp-config', '--permission-mode', 'auto', '--permission-prompts', 'none']
 
+/** Сервер Claude видит только через наш mcp.ts. При просмотре ssh из его команд закрыт */
+function serverArgs({ alias, full }: ServerAccess): string[] {
+  const server = { command: process.execPath, args: [join(__dirname, 'mcp.js'), alias, full ? 'full' : 'read'], env: { ELECTRON_RUN_AS_NODE: '1' } }
+  const ssh = ['ssh', 'scp', 'sftp', 'rsync'].flatMap((c) => [`Bash(${c}:*)`, `PowerShell(${c}:*)`])
+  return ['--mcp-config', JSON.stringify({ mcpServers: { server } }), '--allowedTools', 'mcp__server', ...(full ? [] : ['--disallowedTools', ssh.join(',')])]
+}
+
 type Json = Record<string, any>
 
 function describeTool(name: string, input: Json, cwd: string): string {
@@ -53,6 +60,8 @@ function describeTool(name: string, input: Json, cwd: string): string {
   const file = normal(String(input.file_path ?? input.notebook_path ?? input.path ?? ''))
   const root = `${normal(cwd)}/`
   const short = file.toLowerCase().startsWith(root.toLowerCase()) ? file.slice(root.length) : file
+  if (name === 'mcp__server__run_command') return tr('выполняет на сервере: {command}', { command: String(input.command ?? '').slice(0, 300) })
+  if (name.startsWith('mcp__server__')) return tr('смотрит на сервере: {what}', { what: String(input.path ?? input.name ?? tr('общее состояние')) })
   if (name === 'Read') return tr('читает {file}', { file: short })
   if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name)) return tr('меняет {file}', { file: short })
   if (name === 'Bash' || name === 'PowerShell') return tr('выполняет: {command}', { command: String(input.command ?? '').slice(0, 300) })
@@ -87,7 +96,7 @@ export function createChats(onChange: (chat: Chat) => void, onDone: (chat: Chat)
 
   return {
     list: () => [...chats.values()].map((c) => c.chat),
-    async send(projectId: string, cwd: string, prompt: string, mode: ChatMode) {
+    async send(projectId: string, cwd: string, prompt: string, mode: ChatMode, server: ServerAccess | null) {
       const entry = chats.get(projectId) ?? { chat: { projectId, running: false, session: null, items: [] } as Chat, child: null, stopped: false }
       if (entry.chat.running) return
       chats.set(projectId, entry)
@@ -108,7 +117,7 @@ export function createChats(onChange: (chat: Chat) => void, onDone: (chat: Chat)
         if (!entry.stopped) onDone(chat)
       }
       try {
-        const args = ['--output-format', 'stream-json', '--verbose', ...(mode === 'edit' && parseWslPath(cwd) ? WSL_EDIT : MODES[mode]), ...(chat.session ? ['--resume', chat.session] : [])]
+        const args = ['--output-format', 'stream-json', '--verbose', ...(mode === 'edit' && parseWslPath(cwd) ? WSL_EDIT : MODES[mode]), ...(server ? serverArgs(server) : []), ...(chat.session ? ['--resume', chat.session] : [])]
         const child = await launchClaude(args, cwd, prompt)
         entry.child = child
         let rest = ''

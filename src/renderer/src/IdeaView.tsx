@@ -11,7 +11,7 @@ export function IdeaView(props: {
   markdown(text: string): ReactNode
   onEdit(): void
   onTasks(tasks: Task[]): void
-  onFolder(path: string): Promise<void>
+  onFolder(path: string, staging: boolean): Promise<void>
   onInstall(): void
   onError(e: unknown): void
 }) {
@@ -29,7 +29,7 @@ export function IdeaView(props: {
           {project.features ? <article>{props.markdown(project.features)}</article> : !away && <p>{tr('Опишите основной функционал кнопкой «Изменить», он попадёт в README, когда начнёте разработку.')}</p>}
           <div className="actions-row">
             {!away ? <button className="primary" onClick={() => setBuilding(true)}>{tr('Начать разработку')}</button> : project.repo && <button className="primary" onClick={props.onInstall}>{tr('Установить')}</button>}
-            <button className="action" onClick={() => void window.prorab.pickFolder().then((path) => (path ? props.onFolder(path) : undefined)).catch(onError)}>{tr('Папка уже есть')}</button>
+            <button className="action" onClick={() => void window.prorab.pickFolder().then((path) => (path ? props.onFolder(path, false) : undefined)).catch(onError)}>{tr('Папка уже есть')}</button>
           </div>
         </div>
         <button className="quiet edit" onClick={props.onEdit}>{tr('Изменить')}</button>
@@ -43,11 +43,12 @@ export function IdeaView(props: {
   )
 }
 
-function BuildForm({ project, onClose, onFolder, onError }: { project: Project; onClose(): void; onFolder(path: string): Promise<void>; onError(e: unknown): void }) {
+function BuildForm({ project, onClose, onFolder, onError }: { project: Project; onClose(): void; onFolder(path: string, staging: boolean): Promise<void>; onError(e: unknown): void }) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [accountId, setAccountId] = useState('')
   const [name, setName] = useState(/^[\w. -]+$/.test(project.name) ? project.name.trim().toLowerCase().replaceAll(' ', '-') : '')
   const [open, setOpen] = useState(false)
+  const [staging, setStaging] = useState(false)
   useEffect(() => void window.prorab.accounts().then(setAccounts, onError), [])
   return (
     <Modal
@@ -57,7 +58,7 @@ function BuildForm({ project, onClose, onFolder, onError }: { project: Project; 
       onSubmit={async () => {
         const made = await window.prorab.createRepo(project.id, { name, accountId: accountId || null, isPrivate: !open })
         if (!made) return
-        await onFolder(made.path)
+        await onFolder(made.path, staging)
         if (made.warning) onError(new Error(made.warning))
       }}
     >
@@ -75,6 +76,7 @@ function BuildForm({ project, onClose, onFolder, onError }: { project: Project; 
         <small>{accounts.length ? tr('Токену нужно право создавать репозитории: repo у GitHub, api у GitLab.') : tr('Чтобы создать репозиторий и в GitHub или GitLab, подключите аккаунт в «Подключениях».')}</small>
       </label>
       {accountId && <label className="check"><input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />{tr('Открытый репозиторий, его увидят все')}</label>}
+      <label className="check"><input type="checkbox" checked={staging} onChange={(e) => setStaging(e.target.checked)} />{tr('Потом создать стейджинг на своём сервере')}</label>
     </Modal>
   )
 }

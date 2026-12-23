@@ -12,6 +12,7 @@ import { moveProject, ordered, togglePin, byDependencies } from '../src/shared/o
 import { sorted, term } from '../src/shared/tasks.ts'
 import { askApi, checkKey, draftReadme, suggestIdea, suggestTasks, translate } from '../src/main/ai.ts'
 import { applyCloud, merge3, toCloud, type Cloud } from '../src/shared/cloud.ts'
+import { composeFile, planStaging } from '../src/main/staging.ts'
 import { createSecrets } from '../src/main/secrets.ts'
 import { readEvent } from '../src/main/claude.ts'
 import { itemCommand, parseState } from '../src/main/servers.ts'
@@ -85,7 +86,7 @@ test('старый файл данных без новых полей читае
   writeFileSync(file, JSON.stringify({ version: 1, folders: [], projects: [old] }))
   const { store, backup } = loadStore(file)
   assert.equal(backup, undefined)
-  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', repo: '', placed: true })
+  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', repo: '', placed: true, staging: null })
   assert.deepEqual(store.tools, [])
 })
 
@@ -559,7 +560,7 @@ test('слияние: правки с двух устройств не теря�
 })
 
 test('облако: пути и доверие остаются на компьютере', () => {
-  const p = (id: string, extra: object = {}): Project => ({ id, name: id, description: '', path: 'C:\\' + id, folderId: null, tags: [], localUrl: '', stagingUrl: '', telegram: '', commands: [], trusted: true, needs: ['docker'], tasks: [], features: '', placed: true, repo: 'https://git.example.com/' + id, ...extra })
+  const p = (id: string, extra: object = {}): Project => ({ id, name: id, description: '', path: 'C:\\' + id, folderId: null, tags: [], localUrl: '', stagingUrl: '', telegram: '', commands: [], trusted: true, needs: ['docker'], tasks: [], features: '', placed: true, staging: null, repo: 'https://git.example.com/' + id, ...extra })
   const home: Store = { ...emptyStore(), projects: [p('1', { name: 'app', repo: 'https://git.example.com/app' }), p('idea', { path: '', placed: false, repo: '' })], pins: { all: ['1'] } }
   const cloud = JSON.parse(JSON.stringify(toCloud(home))) as Cloud
   assert.ok(!JSON.stringify(cloud).includes('C:'))
@@ -583,4 +584,25 @@ test('облако: пути и доверие остаются на компь�
 test('раздел об установке из README', () => {
   assert.equal(installGuide('# App\nx\n## Installation\n```sh\n# comment\nnpm i\n```\n### Windows\ny\n## Usage\nz\n## Быстрый старт\nq'), '## Installation\n```sh\n# comment\nnpm i\n```\n### Windows\ny\n## Быстрый старт\nq')
   assert.equal(installGuide('# App\ntext'), '')
+})
+
+test('стейджинг: как собрать и что открыть наружу', async () => {
+  const dir = temp()
+  const put = (name: string, text: string) => writeFileSync(join(dir, name), text)
+  put('README.md', '# x')
+  assert.equal((await planStaging(dir)).kind, 'page')
+  put('main.py', '')
+  assert.equal((await planStaging(dir)).kind, null)
+  put('package.json', '{"scripts":{"build":"x"}}')
+  assert.equal((await planStaging(dir)).kind, 'build')
+  const compose = 'services:\n  db:\n    image: x\n    ports: ["5432:5432"]\n  api:\n    image: x\n    ports: ["127.0.0.1:${P:-81}:3000/tcp"]\n  web:\n    image: x\n    ports: [{ target: 80, published: 8080 }]\n'
+  put('compose.yaml', compose)
+  put('.env.example', 'A=1')
+  assert.deepEqual(await planStaging(dir), { kind: 'compose', env: 'A=1', services: [{ name: 'web', port: 80 }, { name: 'api', port: 3000 }] })
+  const staging = { server: 's', name: 'x', port: 8100, service: 'web', target: 80 }
+  const override = composeFile(compose, null, staging)
+  assert.match(override, /"db":\n {4}container_name: !reset null\n {4}ports: !reset \[\]/)
+  assert.match(override, /ports: !override \["8100:80"\]/)
+  assert.throws(() => composeFile(compose, null, { ...staging, service: 'nope' }))
+  assert.match(composeFile(null, 'RUN echo $d', staging), /\$\$d/)
 })

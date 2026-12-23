@@ -66,10 +66,11 @@ export function parseState(output: string): ServerState {
   }
 }
 
-async function run(alias: string, script: string, timeout = 40_000): Promise<string> {
+export const sshArgs = (alias: string) => ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=yes', alias]
+
+export async function run(alias: string, script: string, timeout = 40_000): Promise<string> {
   if (!listServers().some((s) => s.alias === alias)) throw new Error(tr('Такого сервера нет в ~/.ssh/config'))
-  const args = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=yes', alias, script]
-  const { code, out, err } = await exec('ssh', args, { timeout })
+  const { code, out, err } = await exec('ssh', [...sshArgs(alias), script], { timeout })
   if (code !== 0) throw new Error(`${alias}: ${explainSsh(code, err || out).text}`)
   return out
 }

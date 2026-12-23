@@ -2,7 +2,7 @@ import { languageOf, setLanguage, tr } from '../shared/i18n.ts'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, Notification, safeStorage, shell } from 'electron'
 import { access, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Api, GitState, Project } from '../shared/types'
+import { STAGING, type Api, type GitState, type Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { askApi, askCli, checkKey, draftReadme, suggestIdea, suggestTasks, translate, type Ask } from './ai'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
@@ -17,6 +17,7 @@ import { createRunner, isCompose } from './runner'
 import { createHosting, inspectServer, serverLogs } from './servers'
 import { addServer, checkServer, createKey, fingerprints, listKeys, listServers } from './ssh'
 import { createSecrets } from './secrets'
+import { checkStagingServer, planStaging, prepareStaging, removeStaging } from './staging'
 import { loadStore, saveStore } from './store'
 import { toolPath, toolStatuses } from './tools'
 
@@ -62,6 +63,14 @@ const ask: Ask = (prompt) => {
 const actDir = () => join(app.getPath('userData'), 'act')
 /** Уборка за пайплайнами, которые ещё идут */
 const cleanups = new Set<() => Promise<void>>()
+
+async function deploy(project: Project, env: string | null) {
+  if (runner.list().some((r) => r.projectId === project.id && r.command === STAGING && r.running)) return
+  const { shell, clean } = await prepareStaging(join(app.getPath('userData'), 'staging'), project, env)
+  cleanups.add(clean)
+  // Папка своя, а не проекта: проект из WSL иначе запустил бы ssh внутри WSL, с другими ключами
+  runner.start(project.id, app.getPath('userData'), STAGING, shell, () => void clean().finally(() => cleanups.delete(clean)))
+}
 
 async function findCommand(project: Project, command: string) {
   if (project.commands.includes(command)) return { kind: 'start' }
@@ -149,6 +158,8 @@ const api: Api = {
   },
   async start(projectId, command) {
     const project = findOnDisk(projectId)
+    // Здесь ничего из проекта не выполняется, только на сервере
+    if (command === STAGING) return deploy(project, null)
     if (!project.trusted) throw new Error(tr('Сначала разрешите запуск команд для этого проекта'))
     const found = await findCommand(project, command)
     if (!found) throw new Error(tr('Такой команды в проекте больше нет'))
@@ -187,13 +198,14 @@ const api: Api = {
   async chats() {
     return chats.list()
   },
-  async sendChat(projectId, prompt, mode) {
+  async sendChat(projectId, prompt, mode, server) {
     const project = findOnDisk(projectId)
     // Claude Code выполняет настройки и хуки из папки проекта, поэтому нужно то же доверие, что и для команд
     if (!project.trusted) throw new Error(tr('Сначала разрешите запуск команд для этого проекта'))
     if (!['read', 'edit', 'full'].includes(mode) || !String(prompt).trim()) throw new Error(tr('Неверный формат данных'))
     if (!(await inspect(project.path)).exists) throw new Error(tr('папка не найдена'))
-    void chats.send(project.id, project.path, String(prompt), mode)
+    if (server && !listServers().some((s) => s.alias === server.alias)) throw new Error(tr('Такого сервера нет в ~/.ssh/config'))
+    void chats.send(project.id, project.path, String(prompt), mode, server && { alias: server.alias, full: server.full === true })
   },
   async stopChat(projectId) {
     chats.stop(projectId)
@@ -317,6 +329,18 @@ const api: Api = {
   async setIdentity(distro, user, email) {
     await knownSystem(distro)
     await setIdentity(distro, String(user).trim(), String(email).trim())
+  },
+  async stagingPlan(projectId) {
+    return planStaging(findOnDisk(projectId).path)
+  },
+  async stagingServer(alias, name) {
+    return checkStagingServer(alias, String(name))
+  },
+  async deployStaging(projectId, env) {
+    await deploy(findOnDisk(projectId), env === null ? null : String(env))
+  },
+  async removeStaging(projectId) {
+    await removeStaging(findProject(projectId))
   },
   async servers() {
     return listServers()

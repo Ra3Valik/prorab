@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+
+- Create a staging on your own server over SSH: Prorab deploys the last commit with Docker, opens a single port and shows the progress. Works for Compose, Dockerfile, Node.js, static sites and ideas without code.
+- Update or delete the staging from the project card.
+- Claude can look at a server or run commands on it, if you allow it in the chat.
+
 ## 0.10.0
 
 - Sync projects, folders, ideas, tasks and groups between devices through your own free Supabase project. Changes made on two devices at once are merged.

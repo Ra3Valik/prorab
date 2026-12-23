@@ -1,4 +1,8 @@
 import { execFile } from 'node:child_process'
+import { join } from 'node:path'
+
+/** В PATH может стоять tar из Git, он не понимает пути Windows и zip */
+export const systemTar = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
 
 export type Result = { code: number; out: string; err: string }
 

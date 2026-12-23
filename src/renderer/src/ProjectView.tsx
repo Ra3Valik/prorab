@@ -5,7 +5,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ChatTab } from './ChatTab'
 import { TaskList } from './Tasks'
-import type { Chat, ChatMode, Command, Folder, GitState, Group, Inspection, Ping, Containers, Project, Run, Service, Task, ToolStatus } from '../../shared/types'
+import { STAGING, type Chat, type ChatMode, type Command, type Containers, type Folder, type GitState, type Group, type Inspection, type Ping, type Project, type Run, type ServerAccess, type Service, type Task, type ToolStatus } from '../../shared/types'
 
 const CRANE = String.raw`
      _|\____________
@@ -63,6 +63,7 @@ const GROUPS: [Command['kind'], Key][] = [
   ['start', 'Запуск'],
   ['test', 'Тесты'],
   ['pipeline', 'Пайплайн на этом компьютере'],
+  ['staging', 'Стейджинг'],
   ['other', 'Остальное'],
 ]
 
@@ -175,7 +176,8 @@ export function ProjectView(props: {
   onOpen(project: Project): void
   onGroup(id: string): void
   chat: Chat | undefined
-  onSend(prompt: string, mode: ChatMode): void
+  onSend(prompt: string, mode: ChatMode, server: ServerAccess | null): void
+  onStaging(remove: boolean): void
   onReset(): void
   git: GitState | undefined
   onTasks(tasks: Task[]): void
@@ -199,6 +201,15 @@ export function ProjectView(props: {
       window.removeEventListener('focus', refresh)
     }
   }, [project.path])
+
+  // Выкатку запускает окно настроек, её ход сразу показываем, а в конце проверяем адрес
+  const deploying = runs.some((r) => r.command === STAGING && r.running)
+  useEffect(() => {
+    if (deploying) {
+      setShown(STAGING)
+      setTab('run')
+    } else setChecks((n) => n + 1)
+  }, [deploying])
 
   // После установки зависимостей и сборок состав папки меняется
   const active = runs.filter((r) => r.running).length
@@ -228,6 +239,7 @@ export function ProjectView(props: {
   const commands: Command[] = [
     ...project.commands.map((command) => ({ kind: 'start' as const, command })),
     ...(found?.commands ?? []).filter((c) => !project.commands.includes(c.command)),
+    ...(project.staging ? [{ kind: 'staging' as const, command: STAGING, title: tr('Выкатить на {server}', { server: project.staging.server }) }] : []),
   ]
   // Меняется, когда сервер поднялся или остановился: повод проверить локальный адрес заново
   const listening = runs.filter((r) => r.running).map((r) => r.command + r.url).join()
@@ -257,6 +269,7 @@ export function ProjectView(props: {
   const main = commands.find((c) => c.kind === 'start')
   const test = commands.find((c) => c.kind === 'test')
   const pipeline = commands.find((c) => c.kind === 'pipeline')
+  const staging = commands.find((c) => c.kind === 'staging')
   const isBot = isBotProject(project.tags)
   const telegram = project.telegram || (isBot && found?.telegram) || ''
   const [bot, miniApp] = telegram.split('/')
@@ -303,7 +316,10 @@ export function ProjectView(props: {
           <dl>
             {(bot || isBot) && <><dt>Telegram</dt><dd>{bot ? <>{link(`https://t.me/${bot}`, `@${bot}`)}{miniApp && <>, {link(`https://t.me/${telegram}`, 'Mini App')}</>}</> : unset}</dd></>}
             <dt>{tr('Локально')}</dt><dd>{local.length ? <ul className="needs">{local.map((s) => <li key={s.url}>{address(s.url, s.name)}</li>)}</ul> : <>{unset}{main && <span className="dim">{tr(' или запустите проект, адрес найдётся сам')}</span>}</>}</dd>
-            <dt>{tr('На сервере')}</dt><dd>{project.stagingUrl ? address(project.stagingUrl) : <>{unset}<span className="dim">{tr(', чтобы видеть, жив ли проект')}</span></>}</dd>
+            <dt>{tr('На сервере')}</dt><dd>{project.stagingUrl ? address(project.stagingUrl) : <>{unset}<span className="dim">{tr(', чтобы видеть, жив ли проект')}</span></>}{' '}
+              {project.staging ? (
+                <><button className="link" onClick={() => props.onStaging(false)}>{tr('настроить')}</button>, <button className="link" onClick={() => props.onStaging(true)}>{tr('удалить стейджинг')}</button></>
+              ) : found?.branch && <button className="link" onClick={() => props.onStaging(false)}>{tr('создать стейджинг')}</button>}</dd>
             {needs.length > 0 && <><dt>{tr('Нужны')}</dt><dd><Needs key={needs.join()} ids={needs} onError={onError} /></dd></>}
             <dt>{tr('На диске')}</dt>
             <dd>
@@ -346,6 +362,7 @@ export function ProjectView(props: {
             )}
             {main && !((loose || stopping) && compose(main.command)) && action(main, tr('Запустить'), tr('Остановить'), setup ? 'action' : 'primary')}
             {test && action(test, tr('Прогнать тесты'), tr('Прервать тесты'))}
+            {staging && action(staging, tr('Обновить стейджинг'), tr('Прервать выкатку'))}
             {pipeline && action(pipeline, tr('Прогнать пайплайн'), tr('Прервать пайплайн'))}
             {(local.length > 0 || project.stagingUrl) && (
               <button className="action" title={tr('Проверить, отвечает ли проект локально и на сервере')} onClick={() => setChecks(checks + 1)}>{tr('Проверить адреса')}</button>
@@ -401,7 +418,7 @@ export function ProjectView(props: {
             <div className="output">
               {run ? (
                 <>
-                  <p><b>{run.command}</b> <span className={runTone(run)}>{runStatus(run)}</span>{run.running && run.url && <>, {link(run.url)}</>}</p>
+                  <p><b>{commands.find((c) => c.command === run.command && c.kind === 'staging')?.title ?? run.command}</b> <span className={runTone(run)}>{runStatus(run)}</span>{run.running && run.url && <>, {link(run.url)}</>}</p>
                   <Log key={run.command} run={run} />
                 </>
               ) : (

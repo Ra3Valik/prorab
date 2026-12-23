@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { isMap, parseDocument, type Document } from 'yaml'
 import { tr } from '../shared/i18n.ts'
 import type { Command } from '../shared/types'
-import { exec } from './exec.ts'
+import { exec, systemTar } from './exec.ts'
 import { planGitlab, SHARE } from './gitlab.ts'
 import { parseWslPath } from './runner.ts'
 
@@ -128,9 +128,7 @@ export async function installAct(dir: string, path: string): Promise<void> {
   await mkdir(folder, { recursive: true })
   const archive = join(dir, file)
   await writeFile(archive, data)
-  // В PATH может стоять tar из Git, он не умеет zip
-  const tar = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
-  const result = await exec(tar, ['-xf', archive, '-C', folder, system === 'win32' ? 'act.exe' : 'act'], { timeout: 60_000 })
+  const result = await exec(systemTar, ['-xf', archive, '-C', folder, system === 'win32' ? 'act.exe' : 'act'], { timeout: 60_000 })
   await rm(archive, { force: true })
   if (result.code !== 0 || !existsSync(target)) throw new Error(tr('Не удалось распаковать act'))
 }

@@ -27,7 +27,15 @@ export type Project = {
   placed: boolean
   /** Ссылка на репозиторий без логина, чтобы установить проект на другом устройстве */
   repo: string
+  staging: Staging | null
 }
+
+/** Стейджинг на своём сервере: папка ~/prorab/<name>, наружу открыт port, внутри это service и его порт target */
+export type Staging = { server: string; name: string; port: number; service: string; target: number }
+/** env это содержимое .env.example, services можно открыть наружу */
+export type StagingPlan = { kind: 'compose' | 'dockerfile' | 'node' | 'build' | 'static' | 'page' | null; services: { name: string; port: number }[]; env: string }
+/** Свободные байты, свободный порт и лежит ли там уже .env */
+export type StagingServer = { memory: number; disk: number; port: number; env: boolean }
 
 /** due в формате ГГГГ-ММ-ДД */
 export type Task = { id: string; title: string; done: boolean; due: string | null }
@@ -54,7 +62,7 @@ export type Pins = Record<string, string[]>
 export type Store = { version: 1; language: Language; projectsDir: string; folders: Folder[]; projects: Project[]; tools: Tool[]; pins: Pins; groups: Group[] }
 
 export type Command = {
-  kind: 'setup' | 'start' | 'test' | 'pipeline' | 'other'
+  kind: 'setup' | 'start' | 'test' | 'pipeline' | 'staging' | 'other'
   command: string
   /** Только у пайплайна: название и шаги, которые локально не выполняются */
   title?: string
@@ -78,6 +86,8 @@ export type Containers = { running: number; sites: Service[] }
 
 /** Что можно Claude в проекте: читать, менять файлы, ещё и запускать команды */
 export type ChatMode = 'read' | 'edit' | 'full'
+/** Доступ Claude к серверу: только готовые действия для просмотра или любые команды */
+export type ServerAccess = { alias: string; full: boolean }
 export type ChatItem = { kind: 'user' | 'text' | 'tool' | 'denied' | 'error'; text: string }
 export type Chat = { projectId: string; running: boolean; session: string | null; items: ChatItem[] }
 
@@ -153,7 +163,7 @@ export type Api = {
   /** Спрашивает папку и возвращает её подпапки, похожие на проекты */
   findProjects(): Promise<string[]>
   chats(): Promise<Chat[]>
-  sendChat(projectId: string, prompt: string, mode: ChatMode): Promise<void>
+  sendChat(projectId: string, prompt: string, mode: ChatMode, server: ServerAccess | null): Promise<void>
   stopChat(projectId: string): Promise<void>
   resetChat(projectId: string): Promise<void>
   openTerminal(projectId: string): Promise<void>
@@ -193,6 +203,11 @@ export type Api = {
   /** Пробный коммит и пробный пуш в проекты этой системы. Ничего не отправляет */
   checkGit(distro: string | null): Promise<GitCheck[]>
   setIdentity(distro: string | null, user: string, email: string): Promise<void>
+  stagingPlan(projectId: string): Promise<StagingPlan>
+  stagingServer(alias: string, name: string): Promise<StagingServer>
+  /** Выкатывает последний коммит, ход виден среди команд. env = null оставляет прежний .env */
+  deployStaging(projectId: string, env: string | null): Promise<void>
+  removeStaging(projectId: string): Promise<void>
   servers(): Promise<Server[]>
   addServer(server: NewServer): Promise<void>
   inspectServer(alias: string): Promise<ServerState>
@@ -210,3 +225,6 @@ export type Api = {
 }
 
 export type Bridge = Api & { onRun(callback: (run: Run) => void): () => void; onChat(callback: (chat: Chat) => void): () => void }
+
+/** Под этой командой в журнале видна выкатка */
+export const STAGING = 'prorab staging'
