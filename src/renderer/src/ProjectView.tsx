@@ -3,9 +3,11 @@ import { isBotProject, tr, type Key } from '../../shared/i18n'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ChatTab } from './ChatTab'
+import { missingProgram } from '../../shared/log'
+import { ChatTab, prepare } from './ChatTab'
+import { FullButton, Splitter } from './Layout'
 import { TaskList } from './Tasks'
-import { STAGING, type Chat, type ChatMode, type Command, type Containers, type Folder, type GitState, type Group, type Inspection, type Ping, type Project, type Run, type ServerAccess, type Service, type Task, type ToolStatus } from '../../shared/types'
+import { STAGING, type Chat, type ChatMode, type Command, type Containers, type Folder, type GitState, type Group, type Inspection, type Ping, type Project, type Run, type ServerAccess, type Service, type Task, type ToolStatus, type View } from '../../shared/types'
 
 const CRANE = String.raw`
      _|\____________
@@ -166,6 +168,8 @@ function Needs({ ids, onError }: { ids: string[]; onError(e: unknown): void }) {
 
 export function ProjectView(props: {
   project: Project
+  view: View
+  onView(patch: Partial<View>): void
   folder: Folder | undefined
   onEdit(patch: Partial<Project>, summary: string): void
   onError(e: unknown): void
@@ -225,6 +229,11 @@ export function ProjectView(props: {
   )
 
   const markdown = markdownOf(onError)
+  /** Готовит запрос для Claude. Отправляет его пользователь */
+  const askClaude = (prompt: string, mode: ChatMode) => {
+    prepare(project.id, prompt, mode)
+    setTab('chat')
+  }
 
   async function saveReadme() {
     try {
@@ -306,8 +315,10 @@ export function ProjectView(props: {
     </button>
   )
 
+  const failed = run && !run.running && !run.stopped && run.code !== 0
+  const missing = failed ? missingProgram(run.log) : null
   return (
-    <div className="stack">
+    <div className="stack" style={{ '--top': props.view.top ? `${props.view.top}px` : undefined } as React.CSSProperties}>
       <section className="tile fetch" style={{ '--c': folder?.color } as React.CSSProperties}>
         <h2>{tr('О проекте')}</h2>
         <pre aria-hidden="true">{CRANE}</pre>
@@ -374,22 +385,24 @@ export function ProjectView(props: {
             {found?.exists && commands.length === 0 && <button className="quiet" onClick={onEdit}>{tr('Добавить команду запуска')}</button>}
           </div>
         </div>
-        <button className="quiet edit" onClick={onEdit}>{tr('Изменить')}</button>
+        <div className="edit"><button className="quiet" onClick={onEdit}>{tr('Изменить')}</button><FullButton part="card" view={props.view} onView={props.onView} /></div>
       </section>
+      <Splitter axis="y" name="--top" min={90} label={tr('Высота карточки')} onDone={(top) => props.onView({ top })} />
 
       <section className="tile readme">
         <h2 className="tabs">
           <button aria-pressed={tab === 'readme'} onClick={() => setTab('readme')}>{readme?.file ?? 'README'}</button>
           <button aria-pressed={tab === 'run'} onClick={() => setTab('run')}>{tr('Команды')}{active > 0 && ` (${active})`}</button>
           <button aria-pressed={tab === 'tasks'} onClick={() => setTab('tasks')}>{tr('Задачи')}{project.tasks.some((t) => !t.done) && ` (${project.tasks.filter((t) => !t.done).length})`}</button>
-          <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Claude{props.chat?.running && ' …'}</button>
+          <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Claude{props.chat?.asks.length ? ' ?' : props.chat?.running && ' …'}</button>
         </h2>
+        <FullButton part="work" view={props.view} onView={props.onView} />
         {tab === 'tasks' ? (
-          <div className="scroll"><TaskList project={project} onAsana={props.onAsana} onChange={props.onTasks} onError={onError} /></div>
+          <div className="scroll"><TaskList project={project} onAsana={props.onAsana} onChange={props.onTasks} onError={onError} onClaude={(task) => askClaude(tr('Сделай задачу: {title}', { title: task.title }), 'edit')} /></div>
         ) : tab === 'chat' ? (
           <ChatTab project={project} chat={props.chat} markdown={markdown} onSend={props.onSend} onReset={props.onReset} onError={onError} />
         ) : tab === 'run' ? (
-          <div className="runner">
+          <div className="runner" style={{ '--commands': props.view.commands ? `${props.view.commands}px` : undefined } as React.CSSProperties}>
             <div className="commands">
               {GROUPS.map(([kind, title]) => {
                 const items = commands.filter((c) => c.kind === kind)
@@ -402,6 +415,7 @@ export function ProjectView(props: {
                         <div key={c.command} className="command" aria-current={run?.command === c.command}>
                           <button className="name" title={c.command} disabled={!last} onClick={() => setShown(c.command)}>
                             {c.title ?? c.command}
+                            {c.stages && <small className="stages">{c.stages.map((s, i) => <span key={s.name} className={s.runs ? 'good' : undefined}>{i > 0 && ' → '}{s.name}</span>)}</small>}
                             {!!c.skipped?.length && <small>{tr('Только проверка. Не выполнятся шаги, которым нужен сервер или секреты: {steps}', { steps: c.skipped.join(', ') })}</small>}
                             {last && <small className={runTone(last)}>{runStatus(last)}</small>}
                           </button>
@@ -416,11 +430,22 @@ export function ProjectView(props: {
               })}
               <button className="quiet" onClick={onEdit}>{tr('Добавить свою команду')}</button>
             </div>
+            <Splitter axis="x" name="--commands" min={150} label={tr('Ширина списка команд')} onDone={(commands) => props.onView({ commands })} />
             <div className="output">
               {run ? (
                 <>
                   <p><b>{commands.find((c) => c.command === run.command && c.kind === 'staging')?.title ?? run.command}</b> <span className={runTone(run)}>{runStatus(run)}</span>{run.running && run.url && <>, {link(run.url)}</>}</p>
                   <Log key={run.command} run={run} />
+                  {failed && run.command !== STAGING && (
+                    <div className="fix">
+                      <span>{missing ? tr('На компьютере нет программы {name}.', { name: missing }) : tr('Команда завершилась с ошибкой.')}</span>
+                      <button className="action" onClick={() => askClaude(missing
+                        ? tr('Команда {command} не запустилась: на этом компьютере нет программы {name}. Установи её подходящим способом и проверь, что она запускается.', { command: run.command, name: missing })
+                        : tr('Команда {command} завершилась с ошибкой. Найди причину и исправь. Конец вывода:\n\n{log}', { command: run.command, log: run.log.trim().slice(-3000) }), 'full')}>
+                        {missing ? tr('Установить {name} с Claude', { name: missing }) : tr('Исправить с Claude')}
+                      </button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <p>{tr('Запустите команду, и здесь появится её вывод.')}</p>

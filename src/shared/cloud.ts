@@ -1,8 +1,8 @@
-import type { Folder, Group, Pins, Project, Store } from './types'
+import type { Folder, Group, Pins, Project, Store, View } from './types'
 
 /** Путь, доверие и программы у каждого компьютера свои */
 export type CloudProject = Omit<Project, 'path' | 'trusted' | 'needs'>
-export type Cloud = { v: 1; folders: Folder[]; projects: CloudProject[]; pins: Pins; groups: Group[] }
+export type Cloud = { v: 1; folders: Folder[]; projects: CloudProject[]; pins: Pins; groups: Group[]; /** Нет у версий до 0.13 */ view?: View }
 
 type Json = Record<string, unknown>
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -54,8 +54,8 @@ export function merge3(base: unknown, local: unknown, remote: unknown, prefer: '
   return prefer === 'local' ? local : remote
 }
 
-export const toCloud = ({ folders, projects, pins, groups }: Store): Cloud => ({
-  v: 1, folders, pins, groups,
+export const toCloud = ({ folders, projects, pins, groups, view }: Store): Cloud => ({
+  v: 1, folders, pins, groups, view,
   projects: projects.map(({ path: _path, trusted: _trusted, needs: _needs, ...rest }) => rest),
 })
 
@@ -100,6 +100,7 @@ export function applyCloud(before: Store, base: Cloud | null, remote: Cloud): St
     folders: merged.folders,
     projects: projects.map((p) => (p.folderId && !folders.has(p.folderId) ? { ...p, folderId: null } : p)),
     pins: merged.pins,
+    view: { ...store.view, ...merged.view },
     groups: merged.groups.map((g) => ({ ...g, projectIds: g.projectIds.filter((id) => ids.has(id)) })),
   }
 }

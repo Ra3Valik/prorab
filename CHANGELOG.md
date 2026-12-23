@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.0
+
+- Claude asks before it runs a command: allow once, always allow in this project, or deny.
+- Hand a task, a failed command or the weak spots Claude has found over to Claude with one button. If a program is missing, Claude can install it.
+- Resize, maximize and hide parts of the window. The project list can shrink to icons. The layout is synced with your profile.
+- Closing the window keeps Prorab in the tray. You can turn this off in the settings.
+- Choose which folder opens at start. Ideas get a folder of their own.
+- Projects that live in containers start with Docker Compose, also when the Compose file is in a parent folder. Before a group starts you choose a command for every project.
+- GitLab CI: all stages are visible, and the image build can be tried without pushing it.
+- Staging: Prorab says what exactly is missing on the server and can install Docker Compose there.
+- Expired tokens and keys are marked in Connections.
+- Descriptions remember their translation, so switching the language back does not call Claude again.
+
 ## 0.12.0
 
 - Prorab tells you about a new version and installs it with one button.

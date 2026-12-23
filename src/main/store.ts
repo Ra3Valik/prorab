@@ -1,7 +1,7 @@
 import { getLanguage, tr } from '../shared/i18n.ts'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { Store } from '../shared/types'
+import { DEFAULT_VIEW, type Store } from '../shared/types.ts'
 
 export const emptyStore = (): Store => ({
   version: 1,
@@ -15,6 +15,7 @@ export const emptyStore = (): Store => ({
   tools: [],
   pins: {},
   groups: [],
+  view: DEFAULT_VIEW,
 })
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
@@ -42,6 +43,8 @@ export function assertStore(v: unknown): asserts v is Store {
             Array.isArray(g.graph.edges) &&
             g.graph.edges.every((e) => hasStrings(e, ['from', 'to', 'label', 'source'])))),
     ) &&
+    hasStrings(v.view, ['start', 'side', 'full']) &&
+    ['list', 'top', 'commands'].every((k) => Number.isFinite((v.view as Record<string, unknown>)[k])) &&
     isObject(v.pins) &&
     Object.values(v.pins).every((ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string')) &&
     Array.isArray(v.tools) &&
@@ -81,6 +84,7 @@ export function loadStore(file: string): { store: Store; backup?: string } {
     if (!store.pins) store.projects.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'ru'))
     store.pins ??= {}
     store.groups ??= []
+    store.view = { ...DEFAULT_VIEW, ...store.view }
     assertStore(store)
     return { store }
   } catch {

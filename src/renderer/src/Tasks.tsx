@@ -6,7 +6,7 @@ import type { AsanaProject, Project, Task } from '../../shared/types'
 
 type Change = (tasks: Task[]) => void
 
-function TaskRow({ task, tasks, project, onChange, onOpen }: { task: Task; tasks: Task[]; project?: string; onChange: Change; onOpen?(): void }) {
+function TaskRow({ task, tasks, project, onChange, onOpen, onClaude }: { onClaude?(task: Task): void; task: Task; tasks: Task[]; project?: string; onChange: Change; onOpen?(): void }) {
   const patch = (next: Partial<Task>) => onChange(tasks.map((t) => (t.id === task.id ? { ...t, ...next } : t)))
   return (
     <li className={task.done ? 'done' : undefined}>
@@ -33,6 +33,7 @@ function TaskRow({ task, tasks, project, onChange, onOpen }: { task: Task; tasks
         aria-label={tr('Срок')}
         onChange={(e) => patch({ due: e.target.value || null })}
       />
+      {onClaude && !task.done && <button className="link" title={tr('Откроется вкладка Claude с готовым запросом')} onClick={() => onClaude(task)}>{tr('Поручить Claude')}</button>}
       {task.asana ? (
         <button className="link" title={tr('Открыть задачу в Asana')} onClick={() => void window.prorab.openUrl(`https://app.asana.com/0/0/${task.asana}`)}>Asana</button>
       ) : <button className="quiet" aria-label={tr('Удалить задачу {title}', { title: task.title })} title={tr('Удалить')} onClick={() => onChange(tasks.filter((t) => t.id !== task.id))}>×</button>}
@@ -50,7 +51,7 @@ export function Progress({ tasks }: { tasks: Task[] }) {
   )
 }
 
-export function TaskList({ project, onChange, onAsana, onError }: { project: Project; onChange: Change; onAsana(asana: Project['asana']): Promise<void>; onError(e: unknown): void }) {
+export function TaskList({ project, onChange, onAsana, onError, onClaude }: { onClaude?(task: Task): void; project: Project; onChange: Change; onAsana(asana: Project['asana']): Promise<void>; onError(e: unknown): void }) {
   const { id: projectId, tasks } = project
   const [ideas, setIdeas] = useState<string[] | 'wait' | null>(null)
   const [title, setTitle] = useState('')
@@ -91,7 +92,7 @@ export function TaskList({ project, onChange, onAsana, onError }: { project: Pro
           {ideas === 'wait' ? tr('Claude думает…') : tr('Предложить задачи с Claude')}
         </button>
       )}
-      <ul className="tasks">{sorted(tasks).map((t) => <TaskRow key={t.id} task={t} tasks={tasks} onChange={onChange} />)}</ul>
+      <ul className="tasks">{sorted(tasks).map((t) => <TaskRow key={t.id} task={t} tasks={tasks} onChange={onChange} onClaude={onClaude} />)}</ul>
     </div>
   )
 }

@@ -53,11 +53,11 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Prorab ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
-  # macOS machines can stay in the queue for long, so the dmg files join the release later
+  # GitHub is short of Apple silicon machines, an Intel one builds both versions. It may still queue, so the dmg files join the release later
   macos:
     needs: publish
     if: ${{ !failure() && !cancelled() }}
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     permissions:
       contents: write
     steps:

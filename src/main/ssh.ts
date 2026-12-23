@@ -32,7 +32,7 @@ const readConfig = () => {
   return existsSync(file) ? readFileSync(file, 'utf8') : ''
 }
 
-export const listServers = () => parseServers(readConfig())
+export const listServers = () => parseServers(readConfig()).sort((a, b) => a.alias.localeCompare(b.alias))
 
 export function serverBlock(s: NewServer): string {
   if (!NAME.test(s.alias)) throw new Error(tr('В названии можно использовать латинские буквы, цифры, точку и дефис'))

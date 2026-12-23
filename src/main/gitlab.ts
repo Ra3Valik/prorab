@@ -79,8 +79,29 @@ const single = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
 const fill = (text: string, vars: Record<string, string>) => text.replace(/\$\{?(\w+)\}?/g, (whole, name) => vars[name] ?? whole)
 
+/** Сборка образа без отправки в реестр: docker build -f Dockerfile --target base . */
+export function imageBuilds(script: string[], vars: Record<string, string>): string[] {
+  const text = script.join('\n').replace(/\\\n/g, ' ')
+  return [...text.matchAll(/^\s*docker (?:buildx )?build (.+)$/gm)].flatMap(([, rest]) => {
+    const words = fill(rest!, vars).split(/\s+(?:&&|\|\||;|>)/)[0]!.trim().split(/\s+/)
+    const keep: string[] = []
+    let context = ''
+    for (let i = 0; i < words.length; i++) {
+      const [flag = '', inline] = words[i]!.split(/=(.*)/)
+      if (!flag.startsWith('-')) context = words[i]!
+      else if (/^(--pull|--no-cache|--push|--load|--quiet|-q|--rm|--provenance)$/.test(flag)) continue
+      else {
+        const value = inline ?? words[++i] ?? ''
+        if (/^(-f|--file|--target|--platform)$/.test(flag)) keep.push(flag, value)
+      }
+    }
+    const parts = [...keep, context]
+    return context && parts.every((w) => /^[\w./-]+$/.test(w)) ? [`docker build ${parts.join(' ')}`] : []
+  })
+}
+
 /** Переводит .gitlab-ci.yml в workflow для act. Рискованные задачи не выполняются */
-export async function planGitlab(root: string, isRisky: (step: Json) => boolean, fallback: string): Promise<{ name: string; event: string; doc: Document; jobs: Job[]; missing: string[] } | null> {
+export async function planGitlab(root: string, isRisky: (step: Json) => boolean, fallback: string): Promise<{ name: string; event: string; doc: Document; jobs: Job[]; missing: string[]; stages: { name: string; runs: boolean }[]; images: string[] } | null> {
   const missing: string[] = []
   const flow = await load(root, '.gitlab-ci.yml', missing)
   const names = Object.keys(flow).filter((n) => !n.startsWith('.') && !GLOBAL.includes(n) && isObject(flow[n]))
@@ -148,5 +169,11 @@ export async function planGitlab(root: string, isRisky: (step: Json) => boolean,
       steps: [{ name: 'script', shell: 'sh', run: run.replaceAll('${{', '$ {{'), ...(j.job.allow_failure ? { 'continue-on-error': true } : {}) }],
     }
   }
-  return { name: 'GitLab CI', event: 'push', doc: new Document({ on: 'push', jobs: out }), jobs, missing }
+  return { name: 'GitLab CI', event: 'push', doc: new Document({ on: 'push', jobs: out }), jobs, missing,
+    images: [...new Set(jobs.filter((j) => j.problem).flatMap((j) => imageBuilds(j.script, j.variables)))],
+    stages: stages.flatMap((name) => {
+      const own = jobs.filter((j) => j.stage === name)
+      return own.length ? [{ name, runs: own.some((j) => !j.problem || imageBuilds(j.script, j.variables).length > 0) }] : []
+    }),
+  }
 }

@@ -96,7 +96,16 @@ export async function detectPipelines(path: string): Promise<Command[]> {
   const files = await readdir(join(path, FOLDER)).catch(() => [])
   const out: Command[] = []
   const gitlab = await planGitlab(path, isRisky, IMAGE)
-  if (gitlab) out.push(...describe(gitlab, 'act -W .gitlab-ci.yml', gitlab.missing))
+  if (gitlab) {
+    const [all, ...rest] = describe(gitlab, 'act -W .gitlab-ci.yml', gitlab.missing)
+    if (all) out.push({ ...all, stages: gitlab.stages }, ...rest)
+    // Настоящая сборка этой стадии ещё и отправляет образ, здесь только проверяем, что он собирается
+    gitlab.images.forEach((command, i) => {
+      const first = !all && i === 0
+      const skipped = first ? gitlab.jobs.map((j) => `${j.title} (${j.problem})`) : []
+      out.push({ kind: 'pipeline', command, title: tr('GitLab CI: сборка образа, без отправки'), skipped, ...(first ? { stages: gitlab.stages } : {}) })
+    })
+  }
   for (const file of files.filter((f) => /^[\w.-]+\.ya?ml$/.test(f)).sort()) {
     const plan = planWorkflow(await readFile(join(path, FOLDER, file), 'utf8').catch(() => ''))
     if (plan) out.push(...describe({ ...plan, name: plan.name || file }, `act -W ${FOLDER}/${file}`))

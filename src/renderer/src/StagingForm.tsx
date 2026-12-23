@@ -41,18 +41,24 @@ export function StagingForm(props: { project: Project; changed: number; onClose(
       if (!old && p.services[0]) setService(`${p.services[0].name}:${p.services[0].port}`)
     }, text)
   }, [])
+  const [round, setRound] = useState(0)
+  const [installable, setInstallable] = useState(false)
+  const [installing, setInstalling] = useState(false)
   useEffect(() => {
     setState(null)
     setProblem('')
+    setInstallable(false)
     if (!server) return
     let live = true
     window.prorab.stagingServer(server, name).then((s) => {
       if (!live) return
-      setState(s)
+      if (s.problem) setProblem(s.problem.text)
+      setInstallable(!!s.problem?.install)
+      setState(s.problem ? null : s)
       if (!old || old.server !== server) setPort(s.port)
     }, (e) => live && text(e))
     return () => { live = false }
-  }, [server])
+  }, [server, round])
 
   const host = servers.find((s) => s.alias === server)?.host ?? ''
   const asksEnv = plan && plan.kind !== 'static' && plan.kind !== 'page'
@@ -81,6 +87,14 @@ export function StagingForm(props: { project: Project; changed: number; onClose(
         {state && <small>{tr('Свободно памяти: {memory} МБ, места на диске: {disk} ГБ', { memory: mb(state.memory), disk: Math.round(mb(state.disk) / 1024) })}</small>}
       </label>
       {problem && <p className="bad" role="alert">{problem}</p>}
+      {installable && (
+        <div className="field">
+          <button type="button" className="action" disabled={installing} onClick={() => { setInstalling(true); window.prorab.installCompose(server).then(() => setRound(round + 1), text).finally(() => setInstalling(false)) }}>
+            {installing ? tr('Устанавливаю…') : tr('Установить Compose на {name}', { name: server })}
+          </button>
+          <small>{tr('Prorab поставит один пакет через apt. Работающие контейнеры это не затронет, другие пакеты не обновятся.')}</small>
+        </div>
+      )}
       {state && plan?.kind !== 'page' && plan?.kind !== 'static' && mb(state.memory) < 800 && <p className="warn-text">{tr('Памяти мало. Сборка может занять её всю и задеть то, что на сервере уже работает.')}</p>}
       {plan && plan.services.length > 1 && (
         <label>

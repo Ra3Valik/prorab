@@ -3,9 +3,10 @@ import { languageOf, setLanguage, switchLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { byDependencies } from '../../shared/order'
 import { applyCloud, same, toCloud, type Cloud } from '../../shared/cloud'
-import { STAGING, type Chat, type ChatMode, type CloudAccount, type Folder, type GitState, type Group, type Project, type Run, type ServerAccess, type Store, type Task } from '../../shared/types'
+import { DEFAULT_VIEW, STAGING, type View, type Chat, type ChatMode, type CloudAccount, type Folder, type GitState, type Group, type Project, type Run, type ServerAccess, type Store, type Task } from '../../shared/types'
 import { Connections } from './Connections'
 import { InstallForm } from './InstallForm'
+import { initials, SideButton, Splitter } from './Layout'
 import { mergeAsana } from '../../shared/tasks'
 import { StagingForm } from './StagingForm'
 import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
@@ -14,8 +15,12 @@ import { IdeaView } from './IdeaView'
 import { gitText, markdownOf, ProjectView } from './ProjectView'
 import { TasksPage } from './Tasks'
 
+/** Папка для идей. Появляется вместе с первой из них */
+const IDEAS = 'ideas'
+const ideasFolder = (): Folder => ({ id: IDEAS, name: tr('Идеи'), color: '#D9A343' })
+
 type Start = { project: Project; command: string }
-type Dialog = { kind: 'update' } | { kind: 'install' | 'staging' | 'unstage'; project: Project } | { kind: 'installed'; project: Project; guide: string; setup: string | null } | { kind: 'group'; items: Start[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
+type Dialog = { kind: 'update' } | { kind: 'install' | 'staging' | 'unstage'; project: Project } | { kind: 'installed'; project: Project; guide: string; setup: string | null } | { kind: 'group'; items: (Start & { commands: string[] })[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -68,7 +73,7 @@ export function App() {
   const fail = (e: unknown) => setError(errorText(e))
 
   useEffect(() => {
-    window.prorab.load().then((s) => { latest.current = s; setStore(s) }, fail)
+    window.prorab.load().then((s) => { latest.current = s; setStore(s); if (s.folders.some((f) => f.id === s.view.start)) setFolderId(s.view.start) }, fail)
     window.prorab.cloudAccount().then(setCloud, fail)
     window.prorab.runs().then(setRuns, fail)
     window.prorab.chats().then(setChats, fail)
@@ -118,6 +123,9 @@ export function App() {
   }
   /** Для долгих дел: пока шёл анализ, список проектов могли изменить */
   const update = (change: (old: Store) => Store) => save(change(latest.current!))
+
+  const layout = store?.view ?? DEFAULT_VIEW
+  const setView = (patch: Partial<View>) => void update((old) => ({ ...old, view: { ...old.view, ...patch } })).catch(fail)
 
   /** Забирает чужие изменения, вносит их в свой список и отправляет свои */
   async function syncNow() {
@@ -195,21 +203,29 @@ export function App() {
   async function startGroup(group: Group) {
     try {
       const members = byDependencies(group.projectIds, group.graph?.edges ?? []).map((id) => projects.find((p) => p.id === id)).filter((p) => p !== undefined)
-      const items: Start[] = []
-      for (const project of members.filter((p) => p.path)) {
-        const command = project.commands[0] ?? (await window.prorab.inspect(project.path)).commands.find((c) => c.kind === 'start')?.command
-        if (command && !runs.some((r) => r.projectId === project.id && r.command === command && r.running)) items.push({ project, command })
-      }
+      const found = await Promise.all(members.filter((p) => p.path).map(async (project) => {
+        const commands = [...new Set([...project.commands, ...(await window.prorab.inspect(project.path)).commands.filter((c) => c.kind === 'start').map((c) => c.command)])]
+        return { project, command: commands[0] ?? '', commands }
+      }))
+      const items = found.filter((i) => i.command && !runs.some((r) => r.projectId === i.project.id && i.commands.includes(r.command) && r.running))
       if (!items.length) return setError(tr('Нечего запускать: команд запуска нет, или всё уже работает'))
-      if (items.some((i) => !i.project.trusted)) return setDialog({ kind: 'group', items })
-      await startAll(items)
+      setDialog({ kind: 'group', items })
     } catch (e) {
       fail(e)
     }
   }
 
   async function startAll(items: Start[]) {
-    for (const { project, command } of items) await window.prorab.start(project.id, command)
+    for (const { project, command } of items) {
+      await window.prorab.start(project.id, command)
+      // Сервисы из одного compose нельзя поднимать одновременно: Docker создаст общую базу дважды и упадёт
+      if (!/^docker compose /.test(command)) continue
+      for (let i = 0; i < 300; i++) {
+        await new Promise((r) => setTimeout(r, 2000))
+        const run = (await window.prorab.runs()).find((r) => r.projectId === project.id && r.command === command)
+        if (!run?.running || (await window.prorab.containers(project.id)).running) break
+      }
+    }
   }
 
   const patchProject = (projectId: string, change: (p: Project) => Partial<Project>) =>
@@ -240,7 +256,7 @@ export function App() {
 
   function addIdea() {
     const project: Project = {
-      id: crypto.randomUUID(), name: '', description: '', path: '', folderId, tags: [], localUrl: '', stagingUrl: '',
+      id: crypto.randomUUID(), name: '', description: '', path: '', folderId: IDEAS, tags: [], localUrl: '', stagingUrl: '',
       telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', placed: false, repo: '', staging: null, asana: null,
     }
     setDialog({ kind: 'project', project, isNew: true, summary: '' })
@@ -253,7 +269,7 @@ export function App() {
     const { project: found } = await newProject(path, null)
     await update((old) => ({
       ...old,
-      projects: old.projects.map((p) => (p.id === id ? { ...p, path, placed: true, repo: found.repo || p.repo, tags: [...new Set([...p.tags, ...found.tags])], needs: found.needs, telegram: p.telegram || found.telegram, description: p.description || found.description } : p)),
+      projects: old.projects.map((p) => (p.id === id ? { ...p, path, placed: true, folderId: p.folderId === IDEAS ? null : p.folderId, repo: found.repo || p.repo, tags: [...new Set([...p.tags, ...found.tags])], needs: found.needs, telegram: p.telegram || found.telegram, description: p.description || found.description } : p)),
     }))
   }
 
@@ -324,8 +340,14 @@ export function App() {
         e.preventDefault()
         return openFolder(index ? folders[index - 1]!.id : null)
       }
-      if (page !== 'projects') return
       const typing = (e.target as HTMLElement).matches('input, textarea, select')
+      if (e.key === 'Escape' && !typing && page !== 'projects') return setPage('projects')
+      if (page !== 'projects') return
+      if (e.key === 'Escape' && !typing && layout.full) return setView({ full: '' })
+      if (e.ctrlKey && e.code === 'KeyB') {
+        e.preventDefault()
+        return setView({ side: layout.side === 'full' ? 'compact' : layout.side === 'compact' ? 'hidden' : 'full', full: '' })
+      }
       if (e.altKey && !typing && selected && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         e.preventDefault()
         const target = visible[visible.indexOf(selected) + (e.key === 'ArrowUp' ? -1 : 1)]
@@ -373,6 +395,9 @@ export function App() {
   return (
     <div className="desktop">
       <header className="bar">
+        {page === 'projects' && projects.length > 0
+          ? <SideButton view={layout} onView={setView} />
+          : page !== 'projects' && <button className="quiet back" title="Esc" onClick={() => setPage('projects')}>← {tr('Назад')}</button>}
         <nav aria-label={tr('Папки')}>
           <button aria-current={!folder && page === 'projects'} onClick={() => openFolder(null)} title="Alt+1">
             {tr('Все')} <small>{projects.length}</small>
@@ -454,7 +479,7 @@ export function App() {
           </div>
         </main>
       ) : (
-        <div className="tiles">
+        <div className={`tiles side-${layout.side} ${layout.full && `full-${layout.full}`}`} style={{ '--list': layout.list ? `${layout.list}px` : undefined } as React.CSSProperties}>
           <section className="tile list">
             <h2>{tr('Проекты')}</h2>
             <div className="find">
@@ -489,16 +514,19 @@ export function App() {
                   <button
                     id={`p-${p.id}`}
                     aria-current={p === selected}
+                    title={layout.side === 'compact' ? p.name : undefined}
+                    aria-label={layout.side === 'compact' ? p.name : undefined}
                     onClick={() => setSelectedId(p.id)}
                     style={{ '--c': folders.find((f) => f.id === p.folderId)?.color } as React.CSSProperties}
                   >
+                    <span className="logo" aria-hidden="true">{initials(p.name)}</span>
                     <b>{p.name}</b>
                     <span className="marks">
                       {git[p.id] && gitText(git[p.id]!) && (
                         <i title={gitText(git[p.id]!)}>{git[p.id]!.ahead > 0 && `↑${git[p.id]!.ahead} `}{git[p.id]!.changed > 0 && `●${git[p.id]!.changed}`}</i>
                       )}
                       {!p.placed ? <em className="idea">{tr('идея')}</em> : !p.path && <em className="away">{tr('не здесь')}</em>}
-                      {chats.some((c) => c.projectId === p.id && c.running) && <em className="ai">claude</em>}
+                      {chats.some((c) => c.projectId === p.id && c.running) && <em className="ai">{chats.some((c) => c.projectId === p.id && c.asks.length) ? tr('claude ждёт') : 'claude'}</em>}
                       {runs.some((r) => r.projectId === p.id && r.running) && <em>{tr('запущен')}</em>}
                     </span>
                     <span>{p.description || p.path}</span>
@@ -524,8 +552,11 @@ export function App() {
             )}
             <footer><kbd>j</kbd><kbd>k</kbd> {tr('выбор')} <kbd>/</kbd> {tr('поиск')} <kbd>n</kbd> {tr('новый')}</footer>
           </section>
+          <Splitter axis="x" name="--list" min={56} label={tr('Ширина списка')} onDone={(list) => setView(list && list < 150 ? { side: 'compact' } : { side: 'full', list })} />
           {selected && !selected.path ? (
             <IdeaView
+              view={layout}
+              onView={setView}
               key={selected.id}
               project={selected}
               folder={folders.find((f) => f.id === selected.folderId)}
@@ -542,6 +573,8 @@ export function App() {
             />
           ) : selected ? (
             <ProjectView
+              view={layout}
+              onView={setView}
               key={selected.id + selected.path}
               project={selected}
               folder={folders.find((f) => f.id === selected.folderId)}
@@ -569,16 +602,14 @@ export function App() {
 
       {dialog?.kind === 'settings' && (
         <SettingsForm
-          language={store.language}
-          projectsDir={store.projectsDir}
-          projects={projects}
+          store={store}
           onClose={() => setDialog(null)}
-          onSave={async (language, projectsDir, foreign) => {
-            await update((old) => ({ ...switchLanguage(old, language), projectsDir }))
+          onSave={async (language, projectsDir, view, foreign) => {
+            await update((old) => ({ ...switchLanguage(old, language), projectsDir, view: { ...old.view, ...view } }))
             if (foreign.length) {
               const texts = await window.prorab.translate(foreign.map((p) => p.description))
               const ready = new Map(foreign.map((p, i) => [p.id, texts[i]!]))
-              await update((old) => ({ ...old, projects: old.projects.map((p) => (ready.has(p.id) ? { ...p, description: ready.get(p.id)! } : p)) }))
+              await update((old) => ({ ...old, projects: old.projects.map((p) => (ready.has(p.id) ? { ...p, description: ready.get(p.id)!, descriptions: { ...p.descriptions, [language]: ready.get(p.id)! } } : p)) }))
             }
             setDialog(null)
           }}
@@ -587,14 +618,19 @@ export function App() {
       {dialog?.kind === 'project' && (
         <ProjectForm
           {...dialog}
-          folders={folders}
+          folders={dialog.project.folderId === IDEAS && !folders.some((f) => f.id === IDEAS) ? [...folders, ideasFolder()] : folders}
           knownTags={[...new Set(projects.flatMap((p) => p.tags))]}
           onClose={() => setDialog(null)}
           tools={store.tools}
           onSave={async (project, tools) => {
-            const next = dialog.isNew ? [project, ...projects] : projects.map((p) => (p.id === project.id ? project : p))
+            const first = project.folderId === IDEAS && !folders.some((f) => f.id === IDEAS)
+            // Прежние идеи без папки переезжают туда же
+            const others = first ? projects.map((p) => (!p.placed && !p.folderId ? { ...p, folderId: IDEAS } : p)) : projects
+            // Описание изменили, значит, сохранённые переводы устарели
+            if (project.description !== dialog.project.description) project = { ...project, descriptions: undefined }
+            const next = dialog.isNew ? [project, ...others] : others.map((p) => (p.id === project.id ? project : p))
             // Свои программы, которые больше никому не нужны, забываем
-            await save({ ...store, projects: next, tools: tools.filter((t) => next.some((p) => p.needs?.includes(t.id))) })
+            await save({ ...store, folders: first ? [...folders, ideasFolder()] : folders, projects: next, tools: tools.filter((t) => next.some((p) => p.needs?.includes(t.id))) })
             if (dialog.isNew) reveal(project)
             setDialog(null)
           }}
@@ -620,17 +656,29 @@ export function App() {
       {dialog?.kind === 'group' && (
         <Modal
           title={tr('Запустить группу')}
-          submit={tr('Разрешить и запустить')}
+          submit={dialog.items.every((i) => i.project.trusted) ? tr('Запустить') : tr('Разрешить и запустить')}
           onClose={() => setDialog(null)}
           onSubmit={async () => {
-            const ids = dialog.items.map((i) => i.project.id)
-            await update((old) => ({ ...old, projects: old.projects.map((p) => (ids.includes(p.id) ? { ...p, trusted: true } : p)) }))
+            const chosen = dialog.items.filter((i) => i.command)
+            await update((old) => ({ ...old, projects: old.projects.map((p) => {
+              const item = chosen.find((i) => i.project.id === p.id)
+              // Выбранную команду ставим первой, тогда она станет и кнопкой «Запустить»
+              return item ? { ...p, trusted: true, commands: item.command === item.commands[0] ? p.commands : [item.command, ...p.commands.filter((c) => c !== item.command)] } : p
+            }) }))
             setDialog(null)
-            await startAll(dialog.items).catch(fail)
+            void startAll(chosen).catch(fail)
           }}
         >
-          <p>{tr('Prorab выполнит эти команды с вашими правами. Разрешайте, только если доверяете коду. Для этих проектов вопрос больше не появится.')}</p>
-          {dialog.items.map(({ project, command }) => <code key={project.id}>{project.name}: {command}</code>)}
+          <p>{tr('Prorab выполнит эти команды с вашими правами, по очереди. Выбор запомнится.')}</p>
+          {dialog.items.map(({ project, command, commands }) => (
+            <label key={project.id}>
+              {project.name}
+              <select aria-label={project.name} value={command} onChange={(e) => setDialog({ ...dialog, items: dialog.items.map((i) => (i.project.id === project.id ? { ...i, command: e.target.value } : i)) })}>
+                {commands.map((c) => <option key={c} value={c}>{c}</option>)}
+                <option value="">{tr('Не запускать')}</option>
+              </select>
+            </label>
+          ))}
         </Modal>
       )}
       {dialog?.kind === 'update' && (

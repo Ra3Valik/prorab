@@ -32,8 +32,8 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Tasks** with due dates in every project, and one list of everything that is due.
 - **Asana.** Link a project to Asana, and its open tasks appear next to your own. Completing one here completes it in Asana.
 - **Project ideas.** Write down a description, key features and tasks before there is any code. When you are ready, Prorab creates the folder, the README and a GitHub or GitLab repository.
-- **Local pipelines.** Run GitHub Actions and GitLab CI in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker.
-- **Claude Code in a project.** Write a prompt, choose whether Claude may only read, edit files or also run commands, and follow the work. The same conversation can be continued in a terminal. Requires [Claude Code](https://claude.com/claude-code).
+- **Local pipelines.** Run GitHub Actions and GitLab CI in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker. Image builds can be tried without pushing them.
+- **Claude Code in a project.** Write a prompt, choose whether Claude may only read, edit files or also run commands, and follow the work. When Claude needs to run a command, Prorab shows it and asks you. The same conversation can be continued in a terminal. Requires [Claude Code](https://claude.com/claude-code).
 - **Suggestions from Claude.** Translate project descriptions, draft a README, get a list of next tasks or develop an idea. Works through Claude Code or with your own Claude API key.
 - **Sync between devices.** Projects, folders, ideas, tasks and groups follow you to every computer through your own free [Supabase](https://supabase.com) project. On a new computer one button clones a project and shows what its README says about installation.
 - **Links between projects.** Group the parts of one system, start them together and get a diagram of what depends on what. Prorab finds links in `.env.example`, Compose files and packages, and Claude Code can add the rest.
@@ -50,6 +50,7 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **README viewer.** If a README is missing or very short, Prorab offers a draft. Nothing is written until you save it.
 - **Setup hints** when dependencies are not installed or `.env` is missing.
 - **Folders, tags and search** to keep everything organised. Drag projects to reorder them and pin the important ones, separately for each folder.
+- **Your layout.** Resize or maximize any part of the window, shrink the project list to icons or hide it. Prorab remembers this on all your devices and can stay in the tray.
 
 The interface is inspired by Arch Linux tiling setups: folders act as workspaces, panels are tiles, and the project card resembles fastfetch. It is available in English and Russian, with a switch in the settings.
 
@@ -63,7 +64,7 @@ The interface is inspired by Arch Linux tiling setups: folders act as workspaces
 
 ### What staging needs
 
-- A server from `~/.ssh/config` that accepts your key, with Docker and Compose 2.24 or newer.
+- A server from `~/.ssh/config` that accepts your key, with Docker and Compose 2.24 or newer. If only Compose is missing, Prorab offers to install it.
 - A project in git with at least one commit. Uncommitted files are not deployed.
 
 Everything lives in `~/prorab/<name>` on the server. The site is served over plain HTTP on its own port. If you need a domain and HTTPS, point your reverse proxy at that port.
@@ -89,6 +90,7 @@ curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/prorab_ping" -H "apikey: $SUPABASE_
 | `/` | Search, `Esc` clears it |
 | `Alt+↑` / `Alt+↓` | Move the project up or down |
 | `n` | Add a project |
+| `Ctrl+B` | Shrink the list to icons, hide it, show it again |
 | `Alt+1` | All projects |
 | `Alt+2` … `Alt+9` | Folders, in order |
 
@@ -176,7 +178,7 @@ git push --follow-tags
 - With view-only access to a server Claude gets three ready-made actions: overview, logs and reading files. Files that usually hold secrets are refused. This list cannot cover every case, so do not give access to a server whose files Claude must not see. In the mode that allows running commands, Claude Code acts as you on your own computer.
 - Updates come only from this repository's releases over HTTPS and are verified by checksum before they are installed.
 - Local pipelines run in containers without access to Docker, your GitHub token or files listed in `.gitignore`. The download of act is verified by checksum.
-- Prompts in a project go to Claude Code with your own account. It can read the project's files and applies your Claude Code settings. What it may change depends on the mode you choose, and actions that would need a confirmation are denied.
+- Prompts in a project go to Claude Code with your own account. It can read the project's files and applies your Claude Code settings. What it may change depends on the mode you choose, and Prorab shows you every action that needs a confirmation. "Always in this project" adds a rule to the project's `.claude/settings.local.json`.
 - Opening a server only reads its state. Nothing is restarted without your confirmation. The Alwaysdata API key is encrypted and stays on your computer.
 - When you ask Claude to analyze links, write a README or suggest tasks, it gets README excerpts, file and package names, variable names, server addresses and your tasks. Code, `.env` files and variable values are not passed. Without an API key the request goes through Claude Code, with a key it goes to the Claude API and is billed to your account. The key is encrypted like other tokens.
 - HTML inside a README is not rendered.

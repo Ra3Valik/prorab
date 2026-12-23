@@ -1,11 +1,14 @@
 import { languageOf, setLanguage, tr } from '../shared/i18n.ts'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, Notification, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, Notification, shell, Tray } from 'electron'
+import icon from '../../build/icons/48x48.png?asset'
+import { existsSync, writeFileSync } from 'node:fs'
 import { access, readdir, writeFile } from 'node:fs/promises'
-import { exec } from './exec'
+import { exec, freshPath } from './exec'
 import { join } from 'node:path'
 import { STAGING, type Api, type GitState, type Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { askApi, askCli, checkKey, draftReadme, suggestIdea, suggestTasks, translate, type Ask } from './ai'
+import { fetchLogin } from './git'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
 import { createAsana } from './asana'
 import { createChats, openTerminal } from './claude'
@@ -20,7 +23,7 @@ import { createRunner, isCompose } from './runner'
 import { createHosting, inspectServer, serverLogs } from './servers'
 import { addServer, checkServer, createKey, fingerprints, listKeys, listServers } from './ssh'
 import { createSecrets } from './secrets'
-import { checkStagingServer, planStaging, prepareStaging, removeStaging } from './staging'
+import { checkStagingServer, installCompose, planStaging, prepareStaging, removeStaging } from './staging'
 import { loadStore, saveStore } from './store'
 import { checkUpdate, installUpdate } from './update'
 import { toolPath, toolStatuses } from './tools'
@@ -45,7 +48,14 @@ const chats = createChats(
     const name = loadStore(storeFile()).store.projects.find((p) => p.id === chat.projectId)?.name ?? 'Prorab'
     const last = chat.items.findLast((i) => i.kind === 'text' || i.kind === 'error')?.text ?? ''
     const note = new Notification({ title: tr('Claude закончил: {name}', { name }), body: last.slice(0, 200) })
-    note.on('click', () => window?.focus())
+    note.on('click', showWindow)
+    note.show()
+  },
+  (chat) => {
+    if (!window || window.isDestroyed() || window.isFocused()) return
+    const name = loadStore(storeFile()).store.projects.find((p) => p.id === chat.projectId)?.name ?? 'Prorab'
+    const note = new Notification({ title: tr('Claude ждёт разрешения: {name}', { name }), body: chat.asks.at(-1)?.text.slice(0, 200) ?? '' })
+    note.on('click', showWindow)
     note.show()
   },
 )
@@ -169,14 +179,15 @@ const api: Api = {
     if (!project.trusted) throw new Error(tr('Сначала разрешите запуск команд для этого проекта'))
     const found = await findCommand(project, command)
     if (!found) throw new Error(tr('Такой команды в проекте больше нет'))
-    if (found.kind !== 'pipeline') return runner.start(project.id, project.path, command)
+    await freshPath()
+    if (found.kind !== 'pipeline' || !command.startsWith('act ')) return runner.start(project.id, project.path, command)
     const { shell, clean } = await preparePipeline(actDir(), project.path, command)
     cleanups.add(clean)
     runner.start(project.id, project.path, command, shell, () => void clean().finally(() => cleanups.delete(clean)))
   },
   async needsAct(projectId, command) {
     const project = findOnDisk(projectId)
-    return (await findCommand(project, command))?.kind === 'pipeline' && !hasAct(actDir(), project.path)
+    return (await findCommand(project, command))?.kind === 'pipeline' && command.startsWith('act ') && !hasAct(actDir(), project.path)
   },
   async installAct(projectId) {
     await installAct(actDir(), findOnDisk(projectId).path)
@@ -211,7 +222,22 @@ const api: Api = {
     if (!['read', 'edit', 'full'].includes(mode) || !String(prompt).trim()) throw new Error(tr('Неверный формат данных'))
     if (!(await inspect(project.path)).exists) throw new Error(tr('папка не найдена'))
     if (server && !listServers().some((s) => s.alias === server.alias)) throw new Error(tr('Такого сервера нет в ~/.ssh/config'))
+    await freshPath()
     void chats.send(project.id, project.path, String(prompt), mode, server && { alias: server.alias, full: server.full === true })
+  },
+  async answerChat(projectId, id, answer) {
+    if (!['once', 'always', 'deny'].includes(answer)) throw new Error(tr('Неверный формат данных'))
+    chats.answer(projectId, String(id), answer)
+  },
+  async checkAccess() {
+    const checks: [string, () => Promise<unknown>][] = listAccounts(accountsFile()).map((a) => [a.id, async () => fetchLogin(credentials(accountsFile(), a.id))])
+    const claude = secrets.get('claude')
+    const token = secrets.get('asana')
+    if (claude) checks.push(['claude', () => checkKey(claude)])
+    if (token) checks.push(['asana', () => asana.check(token)])
+    const bad: Record<string, string> = {}
+    await Promise.all(checks.map(([name, check]) => check().catch((e) => { bad[name] = e instanceof Error ? e.message : String(e) })))
+    return bad
   },
   async stopChat(projectId) {
     chats.stop(projectId)
@@ -248,6 +274,7 @@ const api: Api = {
   },
   checkUpdate,
   async installUpdate() {
+    quitting = true
     await installUpdate(stopAll)
   },
   async disconnectService(name) {
@@ -361,6 +388,9 @@ const api: Api = {
   async stagingServer(alias, name) {
     return checkStagingServer(alias, String(name))
   },
+  async installCompose(alias) {
+    await installCompose(alias)
+  },
   async deployStaging(projectId, env) {
     await deploy(findOnDisk(projectId), env === null ? null : String(env))
   },
@@ -425,6 +455,11 @@ function createWindow() {
   })
   window.once('ready-to-show', () => window?.show())
   window.on('closed', () => (window = null))
+  window.on('close', (event) => {
+    if (quitting || process.platform === 'darwin' || !loadStore(storeFile()).store.view.tray) return
+    event.preventDefault()
+    void toTray()
+  })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   const devUrl = process.env.ELECTRON_RENDERER_URL
@@ -432,10 +467,43 @@ function createWindow() {
   else window.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-app.on('second-instance', () => {
-  if (window?.isMinimized()) window.restore()
-  window?.focus()
-})
+let tray: Tray | null = null
+let quitting = false
+
+function showWindow() {
+  if (!window) return createWindow()
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+}
+
+/** В первый раз предупреждаем, иначе покажется, что программа закрылась */
+async function toTray() {
+  const noted = join(app.getPath('userData'), 'tray-noted')
+  if (!existsSync(noted)) {
+    const { response } = await dialog.showMessageBox(window!, {
+      type: 'info', title: 'Prorab', message: tr('Prorab продолжит работать в трее'),
+      detail: tr('Запущенные проекты и Claude не остановятся. Открыть или закрыть Prorab можно через значок рядом с часами. Больше об этом не напомним, изменить поведение можно в настройках.'),
+      buttons: [tr('Понятно'), tr('Закрыть совсем'), tr('Отмена')], defaultId: 0, cancelId: 2, noLink: true,
+    })
+    if (response === 2) return
+    writeFileSync(noted, '')
+    if (response === 1) return app.quit()
+  }
+  window?.hide()
+}
+
+function createTray() {
+  tray = new Tray(icon)
+  tray.setToolTip('Prorab')
+  tray.on('click', showWindow)
+  // Меню собираем при каждом открытии: язык могли сменить
+  const menu = () => Menu.buildFromTemplate([{ label: tr('Открыть Prorab'), click: showWindow }, { type: 'separator' }, { label: tr('Закрыть Prorab'), click: () => app.quit() }])
+  if (process.platform === 'linux') tray.setContextMenu(menu())
+  else tray.on('right-click', () => tray?.popUpContextMenu(menu()))
+}
+
+app.on('second-instance', showWindow)
 app.on('activate', () => window ?? createWindow())
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
 
@@ -449,6 +517,7 @@ async function stopAll() {
 }
 
 app.on('before-quit', (event) => {
+  quitting = true
   const wait = cleanups.size > 0
   const done = stopAll()
   if (!wait) return
@@ -474,4 +543,5 @@ app.whenReady().then(async () => {
   // с тем же идентификатором, и установленный Prorab получит чужой значок
   if (app.isPackaged) app.setAppUserModelId('io.github.ra3valik.prorab')
   createWindow()
+  if (process.platform !== 'darwin') createTray()
 })

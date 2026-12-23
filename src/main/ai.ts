@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { mkdir, readdir } from 'node:fs/promises'
 import { getLanguage, tr } from '../shared/i18n.ts'
 import type { Idea, Project } from '../shared/types'
-import { launchClaude } from './claude.ts'
+import { explainClaude, launchClaude } from './claude.ts'
 import { inspect, json, SKIP } from './inspect.ts'
 import { collectFacts } from './links.ts'
 import { killTree } from './runner.ts'
@@ -12,7 +12,7 @@ const MODEL = 'claude-opus-5-6'
 export type Ask = (prompt: string) => Promise<string>
 
 function explain(e: unknown): Error {
-  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Error(tr('Claude API не принял ключ. Проверьте его в «Подключениях»'))
+  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Error(tr('Claude API не принял ключ: он просрочен или отозван. Замените его в «Подключениях»'))
   if (e instanceof Anthropic.RateLimitError) return new Error(tr('Достигнут лимит Claude API. Попробуйте позже'))
   if (e instanceof Anthropic.APIConnectionError) return new Error(tr('Нет связи с Claude API'))
   if (e instanceof Anthropic.APIError) {
@@ -65,7 +65,7 @@ export async function askCli(prompt: string, dir: string): Promise<string> {
       clearTimeout(timer)
       const answer = json(out)
       if (typeof answer.result === 'string' && !answer.is_error) return resolve(answer.result)
-      reject(new Error(String(answer.result || err.trim().split('\n').pop() || tr('Claude не ответил')).slice(0, 300)))
+      reject(new Error(explainClaude(String(answer.result || err.trim().split('\n').pop() || tr('Claude не ответил'))).slice(0, 300)))
     })
   })
 }

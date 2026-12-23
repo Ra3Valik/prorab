@@ -30,6 +30,8 @@ export type Project = {
   staging: Staging | null
   /** Проект в Asana, откуда берутся задачи. mine: только назначенные мне */
   asana: { id: string; name: string; mine: boolean } | null
+  /** Описание на других языках, чтобы не переводить его второй раз */
+  descriptions?: Partial<Record<Language, string>>
 }
 
 /** Стейджинг на своём сервере: папка ~/prorab/<name>, наружу открыт port, внутри это service и его порт target */
@@ -37,7 +39,7 @@ export type Staging = { server: string; name: string; port: number; service: str
 /** env это содержимое .env.example, services можно открыть наружу */
 export type StagingPlan = { kind: 'compose' | 'dockerfile' | 'node' | 'build' | 'static' | 'page' | null; services: { name: string; port: number }[]; env: string }
 /** Свободные байты, свободный порт и лежит ли там уже .env */
-export type StagingServer = { memory: number; disk: number; port: number; env: boolean }
+export type StagingServer = { memory: number; disk: number; port: number; env: boolean; /** Почему выкатить нельзя. install: можно ли поставить Compose кнопкой */ problem?: { text: string; install: boolean } }
 
 /** due в формате ГГГГ-ММ-ДД */
 export type Task = { id: string; title: string; done: boolean; due: string | null; /** id в Asana, если задача оттуда */ asana?: string }
@@ -63,7 +65,22 @@ export type Group = { id: string; name: string; projectIds: string[]; graph: Gra
 export type Pins = Record<string, string[]>
 
 /** projectsDir: куда предлагать ставить проекты, пусто если не выбрано */
-export type Store = { version: 1; language: Language; projectsDir: string; folders: Folder[]; projects: Project[]; tools: Tool[]; pins: Pins; groups: Group[] }
+export type Store = { version: 1; language: Language; projectsDir: string; folders: Folder[]; projects: Project[]; tools: Tool[]; pins: Pins; groups: Group[]; view: View }
+
+/** Как разложен интерфейс. Размеры в пикселях, 0 значит «как задумано» */
+export type View = {
+  /** Папка, с которой Prorab открывается. Пусто: все проекты */
+  start: string
+  side: 'full' | 'compact' | 'hidden'
+  list: number
+  top: number
+  commands: number
+  /** Что развёрнуто на всё окно */
+  full: '' | 'card' | 'work'
+  /** Крестик прячет окно в трей */
+  tray: boolean
+}
+export const DEFAULT_VIEW: View = { start: '', side: 'full', list: 0, top: 0, commands: 0, full: '', tray: true }
 
 export type Command = {
   kind: 'setup' | 'start' | 'test' | 'pipeline' | 'staging' | 'other'
@@ -71,6 +88,8 @@ export type Command = {
   /** Только у пайплайна: название и шаги, которые локально не выполняются */
   title?: string
   skipped?: string[]
+  /** Стадии GitLab CI: какие из них идут на этом компьютере */
+  stages?: { name: string; runs: boolean }[]
 }
 
 export type Run = {
@@ -93,7 +112,9 @@ export type ChatMode = 'read' | 'edit' | 'full'
 /** Доступ Claude к серверу: только готовые действия для просмотра или любые команды */
 export type ServerAccess = { alias: string; full: boolean }
 export type ChatItem = { kind: 'user' | 'text' | 'tool' | 'denied' | 'error'; text: string }
-export type Chat = { projectId: string; running: boolean; session: string | null; items: ChatItem[] }
+export type Chat = { projectId: string; running: boolean; session: string | null; items: ChatItem[]; asks: ChatAsk[] }
+/** Claude ждёт разрешения. rule: что запомнится, если разрешить навсегда */
+export type ChatAsk = { id: string; title: string; text: string; rule: string }
 
 export type Ping = { ok: boolean; text: string }
 
@@ -168,6 +189,7 @@ export type Api = {
   findProjects(): Promise<string[]>
   chats(): Promise<Chat[]>
   sendChat(projectId: string, prompt: string, mode: ChatMode, server: ServerAccess | null): Promise<void>
+  answerChat(projectId: string, id: string, answer: 'once' | 'always' | 'deny'): Promise<void>
   stopChat(projectId: string): Promise<void>
   resetChat(projectId: string): Promise<void>
   openTerminal(projectId: string): Promise<void>
@@ -182,6 +204,8 @@ export type Api = {
   /** Новая версия Prorab или null */
   checkUpdate(): Promise<string | null>
   installUpdate(): Promise<void>
+  /** Просроченные и отозванные ключи: id аккаунта или имя сервиса и что с ним не так */
+  checkAccess(): Promise<Record<string, string>>
   disconnectService(name: keyof Services): Promise<void>
   /** Переводит на язык интерфейса, порядок сохраняется */
   translate(texts: string[]): Promise<string[]>
@@ -218,6 +242,8 @@ export type Api = {
   stagingPlan(projectId: string): Promise<StagingPlan>
   stagingServer(alias: string, name: string): Promise<StagingServer>
   /** Выкатывает последний коммит, ход виден среди команд. env = null оставляет прежний .env */
+  /** Ставит Docker Compose из пакетов системы. Другие пакеты не обновляет и не удаляет */
+  installCompose(alias: string): Promise<void>
   deployStaging(projectId: string, env: string | null): Promise<void>
   removeStaging(projectId: string): Promise<void>
   servers(): Promise<Server[]>

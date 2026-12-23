@@ -5,8 +5,17 @@ import type { Chat, ChatMode, Project, Server, ServerAccess } from '../../shared
 /** Недописанный текст и режим живут, пока открыто приложение */
 const drafts = new Map<string, string>()
 let lastMode: ChatMode = 'edit'
+/** Проекты, где последний запрос был только на чтение: там предложим исправить найденное */
+const readOnly = new Set<string>()
 /** Доступ к серверу помним отдельно для каждого проекта и не дольше, чем открыто приложение */
 const accesses = new Map<string, ServerAccess>()
+
+/** Готовит запрос из другой вкладки. Начатый текст не теряем */
+export function prepare(projectId: string, prompt: string, mode: ChatMode) {
+  const old = drafts.get(projectId)?.trim()
+  drafts.set(projectId, old && !old.includes(prompt) ? `${old}\n\n${prompt}` : prompt)
+  lastMode = mode
+}
 
 /** Анализ проекта: только чтение, код видит сам Claude Code */
 const PRESETS = [
@@ -39,14 +48,17 @@ export function ChatTab(props: {
 
   useEffect(() => {
     if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [chat?.items])
+  }, [chat?.items, chat?.asks])
 
   const write = (value: string) => {
     drafts.set(project.id, value)
     setText(value)
   }
+  const answer = (id: string, value: 'once' | 'always' | 'deny') => void window.prorab.answerChat(project.id, id, value).catch(onError)
   const send = () => {
     if (running || !text.trim()) return
+    if (mode === 'read') readOnly.add(project.id)
+    else readOnly.delete(project.id)
     follow.current = true
     props.onSend(text.trim(), mode, server)
   }
@@ -82,7 +94,22 @@ export function ChatTab(props: {
         {chat?.items.map((item, i) =>
           item.kind === 'text' ? <article key={i}>{props.markdown(item.text)}</article> : <p key={i} className={item.kind}>{item.text}</p>,
         )}
-        {running && <p className="tool" role="status">{tr('Claude работает…')}</p>}
+        {chat?.asks.map((ask) => (
+          <div key={ask.id} className="ask" role="alertdialog" aria-label={ask.title}>
+            <b>{ask.title}</b>
+            <pre tabIndex={0}>{ask.text}</pre>
+            <div className="controls">
+              <button className="primary" onClick={() => answer(ask.id, 'once')}>{tr('Разрешить')}</button>
+              {ask.rule && <button className="action" title={tr('Правило запишется в настройки Claude Code этого проекта: {rule}', { rule: ask.rule })} onClick={() => answer(ask.id, 'always')}>{tr('Всегда в этом проекте')}</button>}
+              <button className="quiet" onClick={() => answer(ask.id, 'deny')}>{tr('Запретить')}</button>
+            </div>
+            {ask.rule && <small>{tr('Всегда разрешать: {rule}', { rule: ask.rule })}</small>}
+          </div>
+        ))}
+        {running && !chat?.asks.length && <p className="tool" role="status">{tr('Claude работает…')}</p>}
+        {!running && chat?.items.at(-1)?.kind === 'text' && readOnly.has(project.id) && (
+          <button className="action fixit" onClick={() => { lastMode = 'edit'; setMode('edit'); readOnly.delete(project.id); props.onSend(tr('Исправь то, что ты нашёл, начиная с самого важного. В конце коротко перечисли, что изменилось.'), 'edit', server) }}>{tr('Исправить найденное')}</button>
+        )}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); send() }}>
         <textarea
@@ -100,7 +127,7 @@ export function ChatTab(props: {
         <div className="controls">
           <select value={mode} aria-label={tr('Что можно Claude')} onChange={(e) => { lastMode = e.target.value as ChatMode; setMode(lastMode) }}>
             <option value="read">{tr('Только читать')}</option>
-            <option value="edit">{tr('Менять файлы')}</option>
+            <option value="edit">{tr('Менять файлы, о командах спрашивать')}</option>
             <option value="full">{tr('Менять файлы и запускать команды')}</option>
           </select>
           {servers.length > 0 && (

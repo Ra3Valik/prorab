@@ -2,6 +2,7 @@ import { tr } from '../shared/i18n.ts'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Inspection } from '../shared/types'
+import { findCompose } from './compose.ts'
 import { detectCommands } from './commands.ts'
 import { detectPipelines } from './pipelines.ts'
 import { parseWslPath } from './runner.ts'
@@ -184,7 +185,10 @@ export async function inspect(path: string): Promise<Inspection> {
   if (result.stack.includes('Docker')) result.needs.push('docker')
   if (dirs.includes('.osp') || /[\\/]ospanel[\\/]home[\\/]/i.test(path)) result.needs.push('ospanel')
   result.envMissing = has('.env.example') && !has('.env')
+  const compose = await findCompose(path)
+  if (compose && !result.needs.includes('docker')) result.needs.push('docker')
   result.commands = detectCommands({
+    compose,
     files, dirs, pkg, python: result.stack.includes('Python'), windows: process.platform === 'win32' && !parseWslPath(path),
   })
 

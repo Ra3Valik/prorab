@@ -11,14 +11,18 @@ export type ServicesProps = {
   /** Вошли или вышли */
   onCloud(): Promise<void>
   onError(e: unknown): void
+  /** Что не так с сохранёнными ключами */
+  access: Record<string, string>
+  onAccess(): void
 }
 
 /** Подключения к внешним сервисам по ключу */
-export function Services({ onError, cloud, cloudError, onSync, onCloud }: ServicesProps) {
+export function Services({ onError, cloud, cloudError, onSync, onCloud, access, onAccess }: ServicesProps) {
   const [syncing, setSyncing] = useState(false)
   const [state, setState] = useState<State | null>(null)
   const [form, setForm] = useState<'claude' | 'asana' | 'cloud' | null>(null)
   const load = () => window.prorab.services().then(setState, onError)
+  const problem = (name: string) => access[name] && <span className="bad">{access[name]}</span>
   useEffect(() => void load(), [])
   const disconnect = (name: keyof State) => window.prorab.disconnectService(name).then(load, onError)
 
@@ -45,7 +49,9 @@ export function Services({ onError, cloud, cloudError, onSync, onCloud }: Servic
                 ? tr('Работает через Claude API по вашему ключу. Чат в проекте всегда идёт через Claude Code.')
                 : tr('Работает через Claude Code с вашей подпиской. Можно подключить ключ Claude API, тогда Claude Code для подсказок не нужен.')}
             </span>
+            {problem('claude')}
           </div>
+          {access.claude && <button className="action" onClick={() => setForm('claude')}>{tr('Заменить ключ')}</button>}
           {state?.claude ? (
             <button className="quiet" onClick={() => void disconnect('claude')}>{tr('Отключить')}</button>
           ) : (
@@ -56,7 +62,9 @@ export function Services({ onError, cloud, cloudError, onSync, onCloud }: Servic
           <div>
             <b>Asana</b>
             <span>{state?.asana ? tr('Подключена. Свяжите проект с Asana на его вкладке «Задачи».') : tr('Задачи из Asana появятся рядом с вашими, в нужных проектах.')}</span>
+            {problem('asana')}
           </div>
+          {access.asana && <button className="action" onClick={() => setForm('asana')}>{tr('Заменить ключ')}</button>}
           {state?.asana ? (
             <button className="quiet" onClick={() => void disconnect('asana')}>{tr('Отключить')}</button>
           ) : (
@@ -65,8 +73,8 @@ export function Services({ onError, cloud, cloudError, onSync, onCloud }: Servic
         </li>
       </ul>
       {form === 'cloud' && <CloudForm url={cloud?.url ?? ''} email={cloud?.email ?? ''} onClose={() => setForm(null)} onDone={async () => { await onCloud(); await onSync(); setForm(null) }} />}
-      {form === 'asana' && <AsanaForm onClose={() => setForm(null)} onDone={async () => { await load(); setForm(null) }} />}
-      {form === 'claude' && <KeyForm onClose={() => setForm(null)} onDone={async () => { await load(); setForm(null) }} />}
+      {form === 'asana' && <AsanaForm onClose={() => setForm(null)} onDone={async () => { await load(); onAccess(); setForm(null) }} />}
+      {form === 'claude' && <KeyForm onClose={() => setForm(null)} onDone={async () => { await load(); onAccess(); setForm(null) }} />}
     </section>
   )
 }
@@ -127,6 +135,7 @@ function CloudForm(props: { url: string; email: string; onClose(): void; onDone(
       {field('key', tr('Открытый ключ'), { placeholder: 'sb_publishable_…', autoComplete: 'off' })}
       {field('email', tr('Почта'), { type: 'email' })}
       {field('password', tr('Пароль'), { type: 'password', minLength: 6, autoComplete: 'off' })}
+      <p className="dim">{tr('Это отдельный аккаунт внутри вашей базы, а не вход на supabase.com. При первом входе придумайте пароль и поставьте галочку ниже.')}</p>
       <label className="check"><input type="checkbox" checked={login.create} onChange={(e) => setLogin({ ...login, create: e.target.checked })} />{tr('У меня ещё нет аккаунта, создать')}</label>
       {note && <p className="good" role="status">{note}</p>}
       <p className="dim">{tr('Папки на диске, токены, ключи и разрешения на запуск не покидают этот компьютер.')}</p>

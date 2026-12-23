@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tr } from '../shared/i18n.ts'
-import type { Chat, ChatItem, ChatMode, ServerAccess } from '../shared/types'
+import type { Chat, ChatAsk, ChatItem, ChatMode, ServerAccess } from '../shared/types'
 import { exec } from './exec.ts'
 import { killTree, parseWslPath } from './runner.ts'
 
@@ -17,7 +17,7 @@ async function claudeFile(): Promise<string> {
   return file
 }
 
-export async function launchClaude(args: string[], cwd: string, input: string): Promise<ChildProcess> {
+export async function launchClaude(args: string[], cwd: string, input: string, open = false): Promise<ChildProcess> {
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.ELECTRON_RENDERER_URL
@@ -27,16 +27,18 @@ export async function launchClaude(args: string[], cwd: string, input: string): 
   child.stdout!.setEncoding('utf8')
   child.stderr!.setEncoding('utf8')
   child.stdin!.on('error', () => {})
-  child.stdin!.end(input)
+  child.stdin!.write(input)
+  // Открытый ввод нужен чату: через него уходят ответы на вопросы о разрешениях
+  if (!open) child.stdin!.end()
   return child
 }
 
 const MODES: Record<ChatMode, string[]> = {
   // Только встроенные инструменты чтения, без MCP и без команд
   read: ['--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--permission-mode', 'dontAsk'],
-  edit: ['--permission-mode', 'acceptEdits', '--permission-prompts', 'none'],
-  // Команды проверяет автоматический режим самого Claude Code
-  full: ['--permission-mode', 'auto', '--permission-prompts', 'none'],
+  edit: ['--permission-mode', 'acceptEdits'],
+  // Команды проверяет автоматический режим самого Claude Code, о спорных он спросит
+  full: ['--permission-mode', 'auto'],
 }
 
 /**
@@ -44,14 +46,21 @@ const MODES: Record<ChatMode, string[]> = {
  * Поэтому там их проверяет автоматический режим, а команд среди инструментов нет.
  * ponytail: команды в проектах WSL идут через Windows. Если Claude Code поставят внутри WSL, запускать его там
  */
-const WSL_EDIT = ['--tools', 'Read,Grep,Glob,Edit,Write,NotebookEdit', '--strict-mcp-config', '--permission-mode', 'auto', '--permission-prompts', 'none']
+const WSL_EDIT = ['--tools', 'Read,Grep,Glob,Edit,Write,NotebookEdit', '--strict-mcp-config', '--permission-mode', 'auto']
+
+/** Вопросы о разрешениях приходят в общий поток, ответы ждут на вводе */
+const STREAM = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio']
 
 /** Сервер Claude видит только через наш mcp.ts. При просмотре ssh из его команд закрыт */
 function serverArgs({ alias, full }: ServerAccess): string[] {
   const server = { command: process.execPath, args: [join(__dirname, 'mcp.js'), alias, full ? 'full' : 'read'], env: { ELECTRON_RUN_AS_NODE: '1' } }
   const ssh = ['ssh', 'scp', 'sftp', 'rsync'].flatMap((c) => [`Bash(${c}:*)`, `PowerShell(${c}:*)`])
-  return ['--mcp-config', JSON.stringify({ mcpServers: { server } }), '--allowedTools', 'mcp__server', ...(full ? [] : ['--disallowedTools', ssh.join(',')])]
+  return ['--mcp-config', JSON.stringify({ mcpServers: { server } }), '--allowedTools', 'mcp__server', '--disallowedTools', ['AskUserQuestion', ...(full ? [] : ssh)].join(',')]
 }
+
+/** Ошибку входа Claude Code объясняет по-английски и советует команду, которой в Prorab нет */
+export const explainClaude = (text: string) =>
+  /not logged in|please run \/login|oauth token|authentication_error|invalid (?:api key|authentication)|\b401\b/i.test(text) ? tr('Claude Code вышел из аккаунта: вход просрочен или отозван. Нажмите «Открыть в терминале» и выполните /login') : text
 
 type Json = Record<string, any>
 
@@ -67,6 +76,26 @@ function describeTool(name: string, input: Json, cwd: string): string {
   if (name === 'Bash' || name === 'PowerShell') return tr('выполняет: {command}', { command: String(input.command ?? '').slice(0, 300) })
   if (name === 'Grep' || name === 'Glob') return tr('ищет {pattern}', { pattern: String(input.pattern ?? '') })
   return name
+}
+
+/** Вопрос о разрешении в понятном виде. Команду показываем целиком: по обрезанной решать нельзя */
+export function readAsk(event: Json): { ask: ChatAsk; input: Json; rules: Json[] } | null {
+  const request = event.request ?? {}
+  if (event.type !== 'control_request' || request.subtype !== 'can_use_tool') return null
+  const { tool_name: tool, input = {} } = request
+  const command = tool === 'Bash' || tool === 'PowerShell'
+  const file = input.file_path ?? input.notebook_path
+  const rules = (request.permission_suggestions ?? []).filter((s: Json) => s.type === 'addRules' && s.behavior === 'allow')
+  return {
+    input,
+    rules: rules.map((s: Json) => ({ ...s, destination: 'localSettings' })),
+    ask: {
+      id: String(event.request_id),
+      title: command ? tr('Claude хочет выполнить команду') : file ? tr('Claude хочет изменить файл') : tr('Claude хочет использовать {tool}', { tool: String(tool) }),
+      text: String(command ? input.command : file ?? JSON.stringify(input, null, 2)),
+      rule: rules.flatMap((s: Json) => s.rules ?? []).map((r: Json) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)).join(', '),
+    },
+  }
 }
 
 /** Превращает строку вывода Claude Code в записи разговора */
@@ -86,18 +115,29 @@ export function readEvent(line: string, cwd: string): { session?: string; items:
   } else if (event.type === 'system' && event.subtype === 'permission_denied') {
     items.push({ kind: 'denied', text: tr('не разрешено в этом режиме: {tool}', { tool: String(event.tool_name) }) })
   } else if (event.type === 'result' && event.is_error) {
-    items.push({ kind: 'error', text: String(event.result || event.errors?.join('\n') || tr('Claude не ответил')) })
+    items.push({ kind: 'error', text: explainClaude(String(event.result || event.errors?.join('\n') || tr('Claude не ответил'))) })
   }
   return { session: event.type === 'system' && event.subtype === 'init' ? event.session_id : undefined, items }
 }
 
-export function createChats(onChange: (chat: Chat) => void, onDone: (chat: Chat) => void) {
-  const chats = new Map<string, { chat: Chat; child: ChildProcess | null; stopped: boolean }>()
+/** Служебные события потока, остальное разбирает readEvent */
+function control(line: string): Json | null {
+  if (!/"type":"(control_|result)/.test(line)) return null
+  try {
+    return JSON.parse(line)
+  } catch {
+    return null
+  }
+}
+
+export function createChats(onChange: (chat: Chat) => void, onDone: (chat: Chat) => void, onAsk: (chat: Chat) => void = () => {}) {
+  type Pending = NonNullable<ReturnType<typeof readAsk>>
+  const chats = new Map<string, { chat: Chat; child: ChildProcess | null; stopped: boolean; pending: Pending[] }>()
 
   return {
     list: () => [...chats.values()].map((c) => c.chat),
     async send(projectId: string, cwd: string, prompt: string, mode: ChatMode, server: ServerAccess | null) {
-      const entry = chats.get(projectId) ?? { chat: { projectId, running: false, session: null, items: [] } as Chat, child: null, stopped: false }
+      const entry = chats.get(projectId) ?? { chat: { projectId, running: false, session: null, items: [], asks: [] } as Chat, child: null, stopped: false, pending: [] }
       if (entry.chat.running) return
       chats.set(projectId, entry)
       const { chat } = entry
@@ -112,13 +152,15 @@ export function createChats(onChange: (chat: Chat) => void, onDone: (chat: Chat)
       const finish = (error?: string) => {
         if (!chat.running) return
         chat.running = false
+        entry.pending = []
+        chat.asks = []
         entry.child = null
         push(...(error ? [{ kind: 'error', text: error } as const] : []))
         if (!entry.stopped) onDone(chat)
       }
       try {
-        const args = ['--output-format', 'stream-json', '--verbose', ...(mode === 'edit' && parseWslPath(cwd) ? WSL_EDIT : MODES[mode]), ...(server ? serverArgs(server) : []), ...(chat.session ? ['--resume', chat.session] : [])]
-        const child = await launchClaude(args, cwd, prompt)
+        const args = [...STREAM, ...(server ? [] : ['--disallowedTools', 'AskUserQuestion']), ...(mode === 'edit' && parseWslPath(cwd) ? WSL_EDIT : MODES[mode]), ...(server ? serverArgs(server) : []), ...(chat.session ? ['--resume', chat.session] : [])]
+        const child = await launchClaude(args, cwd, `${JSON.stringify({ type: 'user', message: { role: 'user', content: prompt } })}\n`, true)
         entry.child = child
         let rest = ''
         let err = ''
@@ -127,6 +169,22 @@ export function createChats(onChange: (chat: Chat) => void, onDone: (chat: Chat)
           const lines = (rest + data).split('\n')
           rest = lines.pop()!
           for (const line of lines) {
+            const event = control(line)
+            const pending = event && readAsk(event)
+            if (pending) {
+              entry.pending.push(pending)
+              chat.asks = entry.pending.map((p) => p.ask)
+              push()
+              onAsk(chat)
+              continue
+            }
+            if (event?.type === 'control_cancel_request') {
+              entry.pending = entry.pending.filter((p) => p.ask.id !== event.request_id)
+              chat.asks = entry.pending.map((p) => p.ask)
+              push()
+              continue
+            }
+            if (event?.type === 'result') child.stdin!.end()
             const { session, items } = readEvent(line, cwd)
             if (session) chat.session = session
             if (items.length) {
@@ -138,11 +196,24 @@ export function createChats(onChange: (chat: Chat) => void, onDone: (chat: Chat)
         child.stderr!.on('data', (data: string) => (err = (err + data).slice(-2000)))
         child.on('error', (e) => finish(e.message))
         child.on('close', () => {
-          finish(entry.stopped || answered ? undefined : err.trim() || tr('Claude не ответил'))
+          finish(entry.stopped || answered ? undefined : explainClaude(err.trim()) || tr('Claude не ответил'))
         })
       } catch (e) {
         finish(e instanceof Error ? e.message : String(e))
       }
+    },
+    answer(projectId: string, id: string, answer: 'once' | 'always' | 'deny') {
+      const entry = chats.get(projectId)
+      const found = entry?.pending.find((p) => p.ask.id === id)
+      if (!entry?.child || !found) return
+      const response = answer === 'deny'
+        ? { behavior: 'deny', message: 'The user denied this action.' }
+        : { behavior: 'allow', updatedInput: found.input, ...(answer === 'always' && found.rules.length ? { updatedPermissions: found.rules } : {}) }
+      entry.child.stdin!.write(`${JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: id, response } })}\n`)
+      entry.pending = entry.pending.filter((p) => p !== found)
+      entry.chat.asks = entry.pending.map((p) => p.ask)
+      if (answer === 'deny') entry.chat.items = [...entry.chat.items, { kind: 'denied', text: tr('вы не разрешили: {text}', { text: found.ask.text.slice(0, 300) }) }]
+      onChange({ ...entry.chat })
     },
     stop(projectId: string) {
       const entry = chats.get(projectId)

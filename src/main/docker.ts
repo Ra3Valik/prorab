@@ -1,5 +1,6 @@
 import { tr } from '../shared/i18n.ts'
 import type { Containers, Service } from '../shared/types'
+import { findCompose, type Compose } from './compose.ts'
 import { exec } from './exec.ts'
 import { parseWslPath } from './runner.ts'
 
@@ -12,7 +13,7 @@ const FORMAT = ['ID', 'Ports', 'Label "com.docker.compose.service"', 'Label "com
 export type Published = { id: string; name: string; port: number; inner: number }
 
 /** Контейнеры, запущенные из этой папки или вложенных в неё, и их открытые порты */
-export function parseContainers(output: string, dir: string): { ids: string[]; ports: Published[] } {
+export function parseContainers(output: string, dir: string, shared: Pick<Compose, 'dir' | 'services'> | null = null): { ids: string[]; ports: Published[] } {
   const normal = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '')
   // В Windows регистр в путях не важен, в Linux важен
   const same = (path: string) => (/^[a-z]:/i.test(path) ? normal(path).toLowerCase() : normal(path)) + '/'
@@ -20,7 +21,7 @@ export function parseContainers(output: string, dir: string): { ids: string[]; p
   const found = new Map<number, Published>()
   for (const line of output.split(/\r?\n/)) {
     const [id, ports = '', name = '', from] = line.split('\t')
-    if (!id || !from || !same(from).startsWith(same(dir))) continue
+    if (!id || !from || !(same(from).startsWith(same(dir)) || (shared?.services.includes(name) && same(from) === same(shared.dir)))) continue
     ids.push(id)
     // Соседние порты docker склеивает: 0.0.0.0:8000-8002->8000-8002/tcp
     for (const [, first, last, inner] of ports.matchAll(/:(\d+)(?:-(\d+))?->(\d+)(?:-\d+)?\/tcp/g)) {
@@ -61,11 +62,13 @@ async function findContainers(path: string) {
   const args = ['ps', '--no-trunc', '--format', FORMAT]
   const wsl = parseWslPath(path)
   const system = (...rest: string[]) => exec('docker', rest, { timeout: 120_000 })
-  const found = parseContainers((await system(...args)).out, wsl?.path ?? path)
+  const compose = await findCompose(path)
+  const shared = compose?.services.length ? { ...compose, dir: parseWslPath(compose.dir)?.path ?? compose.dir } : null
+  const found = parseContainers((await system(...args)).out, wsl?.path ?? path, shared)
   if (!wsl || found.ids.length) return { ...found, docker: system }
   // Docker может быть установлен только внутри WSL
   const inside = (...rest: string[]) => exec('wsl.exe', ['-d', wsl.distro, '--exec', 'docker', ...rest], { timeout: 120_000 })
-  return { ...parseContainers((await inside(...args)).out, wsl.path), docker: inside }
+  return { ...parseContainers((await inside(...args)).out, wsl.path, shared), docker: inside }
 }
 
 /** Сколько контейнеров проекта работает и какие сайты в них открыты */

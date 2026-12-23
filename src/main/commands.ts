@@ -7,13 +7,14 @@ type Input = {
   python: boolean
   /** Команды пойдут в cmd.exe, а не в bash */
   windows: boolean
+  compose?: { command: string; whole: boolean } | null
 }
 
 const START = ['dev', 'start', 'serve', 'develop']
 const LIFECYCLE = /^(pre|post)|^(install|prepare|prepublishOnly)$/
 
 /** Команды, которые можно предложить для проекта. Первая с kind=start считается основной. */
-export function detectCommands({ files, dirs, pkg, python, windows }: Input): Command[] {
+export function detectCommands({ files, dirs, pkg, python, windows, compose }: Input): Command[] {
   const out: Command[] = []
   const add = (kind: Command['kind'], command: string) => out.push({ kind, command })
   const has = (name: string) => files.includes(name)
@@ -53,10 +54,10 @@ export function detectCommands({ files, dirs, pkg, python, windows }: Input): Co
     add('start', 'cargo run')
     add('test', 'cargo test')
   }
-  const compose = files.filter((f) => /^(docker-)?compose(\.[\w-]+)?\.ya?ml$/.test(f)).sort((a, b) => a.length - b.length)[0]
   if (compose) {
-    const base = /^(docker-)?compose\.ya?ml$/.test(compose)
-    add('start', base ? 'docker compose up' : `docker compose -f ${compose} up`)
+    // Если сам проект живёт в контейнере, запускать его надо так. Если там только база, это второй вариант
+    if (compose.whole) out.unshift({ kind: 'start', command: compose.command })
+    else add('start', compose.command)
   }
   return out
 }

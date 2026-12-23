@@ -7,6 +7,9 @@ import { test } from 'node:test'
 import { inspect, installGuide, isThin, originUrl, summarize } from '../src/main/inspect.ts'
 import { createServer } from 'node:http'
 import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros, createRepo, gitState, parseStatus } from '../src/main/git.ts'
+import { findCompose } from '../src/main/compose.ts'
+import { freshPath, joinPath } from '../src/main/exec.ts'
+import { missingProgram } from '../src/shared/log.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { moveProject, ordered, togglePin, byDependencies } from '../src/shared/order.ts'
 import { mergeAsana, newTask, sorted, term } from '../src/shared/tasks.ts'
@@ -14,11 +17,11 @@ import { askApi, checkKey, draftReadme, suggestIdea, suggestTasks, translate } f
 import { applyCloud, merge3, toCloud, type Cloud } from '../src/shared/cloud.ts'
 import { composeFile, planStaging } from '../src/main/staging.ts'
 import { createSecrets } from '../src/main/secrets.ts'
-import { readEvent } from '../src/main/claude.ts'
+import { readAsk, readEvent } from '../src/main/claude.ts'
 import { itemCommand, parseState } from '../src/main/servers.ts'
 import { collectFacts, findEdges, mergeAnswer, type Facts } from '../src/main/links.ts'
 import { detectPipelines, isRisky, planWorkflow } from '../src/main/pipelines.ts'
-import { planGitlab } from '../src/main/gitlab.ts'
+import { imageBuilds, planGitlab } from '../src/main/gitlab.ts'
 import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
 import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
@@ -108,7 +111,7 @@ test('username бота', async () => {
 
 test('команды проекта', () => {
   const pkg = { scripts: { build: 'x', test: 'x', dev: 'x', postinstall: 'x', 'a & del': 'x' } }
-  const list = detectCommands({ files: ['package.json', 'pnpm-lock.yaml', 'compose.dev.yaml'], dirs: [], pkg, python: false, windows: true })
+  const list = detectCommands({ files: ['package.json', 'pnpm-lock.yaml'], dirs: [], pkg, python: false, windows: true, compose: { command: 'docker compose -f compose.dev.yaml up', whole: false } })
   assert.deepEqual(list.map((c) => c.command), [
     'pnpm install', 'pnpm run dev', 'pnpm run test', 'pnpm run build', 'docker compose -f compose.dev.yaml up',
   ])
@@ -473,7 +476,9 @@ test('GitLab CI: extends, reference, стадии и рискованные за
   assert.deepEqual(Object.keys(jobs.unit.services), ['postgres'])
   assert.match(jobs['build-it'].steps[0].run, /node -v[\s\S]*echo shared[\s\S]*npm run build[\s\S]*for f in dist\//)
   assert.match(jobs.unit.steps[0].run, /export P="\\`id\\` \\\$\(id\)"/)
-  assert.deepEqual((await detectPipelines(dir)).map((c) => c.command), ['act -W .gitlab-ci.yml', 'act -W .gitlab-ci.yml -j build-it', 'act -W .gitlab-ci.yml -j unit'])
+  assert.deepEqual((await detectPipelines(dir)).map((c) => c.command), ['act -W .gitlab-ci.yml', 'act -W .gitlab-ci.yml -j build-it', 'act -W .gitlab-ci.yml -j unit', 'docker build .'])
+  assert.deepEqual(plan.stages, [{ name: 'build', runs: true }, { name: 'test', runs: true }, { name: 'deploy', runs: false }])
+  assert.deepEqual(imageBuilds(['docker build --pull --cache-from $R/a:b -t $R/a:$SHA \\', '  --target base -f Dockerfile.jobs . && docker push x', 'docker build -t a $(pwd)'], { R: 'r' }), ['docker build --target base -f Dockerfile.jobs .'])
   assert.equal(plan.missing.length, 1)
 })
 
@@ -614,4 +619,57 @@ test('задачи из Asana не трогают свои', () => {
   const next = mergeAsana([own, b, { ...b, id: 'x', asana: '2', done: true }], [{ id: '2', title: 'два', due: null }, { id: '3', title: 'три', due: null }])
   assert.deepEqual(next.map((t) => [t.title, t.done]), [['своя', false], ['раз', true], ['два', false], ['три', false]])
   assert.equal(next[1]!.id, b.id)
+})
+
+test('compose: проект в контейнере запускается через Docker, общий файл ищется выше', async () => {
+  const dir = temp()
+  const api = join(dir, 'api')
+  mkdirSync(api)
+  mkdirSync(join(dir, 'lone'))
+  writeFileSync(join(dir, 'docker-compose.dev.yml'), 'services:\n  api: { build: ./api, volumes: ["./api:/app"] }\n  api-worker: { build: { context: ./api } }\n  db: { image: postgres }\n  other: { build: ./api-old }\n')
+  assert.deepEqual(await findCompose(api), { command: 'docker compose -f ../docker-compose.dev.yml up api api-worker', whole: true, dir: join(dir, 'api', '../'), services: ['api', 'api-worker'] })
+  assert.equal(await findCompose(join(dir, 'lone')), null)
+  writeFileSync(join(api, 'package.json'), '{"scripts":{"dev":"x"}}')
+  const found = await inspect(api)
+  assert.equal(found.commands.find((c) => c.kind === 'start')!.command, 'docker compose -f ../docker-compose.dev.yml up api api-worker')
+  assert.ok(found.needs.includes('docker'))
+  // Своя база в compose не делает его главной командой
+  writeFileSync(join(api, 'compose.yml'), 'services: { db: { image: postgres, volumes: ["data:/x"] } }')
+  assert.deepEqual((await inspect(api)).commands.filter((c) => c.kind === 'start').map((c) => c.command), ['npm run dev', 'docker compose up'])
+  const line = ['x', '', 'api', dir].join('\t')
+  assert.deepEqual(parseContainers(line, api).ids, [])
+  assert.deepEqual(parseContainers(line, api, { dir: dir + '/', services: ['api'] }).ids, ['x'])
+})
+
+test('PATH не растёт от повторов', async () => {
+  assert.equal(joinPath(['C:\\A', 'C:\\A'], ['c:\\a\\', 'C:\\B', 'C:\\b']), 'C:\\A;C:\\A;C:\\B')
+  const before = process.env.PATH
+  await freshPath()
+  const once = process.env.PATH
+  await freshPath()
+  assert.equal(process.env.PATH, once)
+  process.env.PATH = before
+})
+
+test('каких программ не хватило', () => {
+  assert.equal(missingProgram("'pnpm' is not recognized as an internal or external command,"), 'pnpm')
+  assert.equal(missingProgram('«pnpm» не является внутренней или внешней'), 'pnpm')
+  assert.equal(missingProgram('sh: 1: vite: not found'), 'vite')
+  assert.equal(missingProgram('bash: line 1: yarn: command not found'), 'yarn')
+  assert.equal(missingProgram('Error: page not found'), null)
+})
+
+test('вопрос Claude о разрешении', () => {
+  const event = { type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'npm test' }, permission_suggestions: [{ type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }] }, { type: 'setMode', mode: 'acceptEdits' }] } }
+  const { ask, rules } = readAsk(event)!
+  assert.deepEqual([ask.id, ask.text, ask.rule], ['r', 'npm test', 'Bash(npm test:*)'])
+  assert.deepEqual(rules.map((r) => r.destination), ['localSettings'])
+  assert.equal(readAsk({ type: 'control_request', request: { subtype: 'initialize' } }), null)
+})
+
+test('описание помнит оба языка', () => {
+  const store = { ...emptyStore(), language: 'en', projects: [{ tags: [], description: 'Tracker', descriptions: { ru: 'Трекер' } }] } as unknown as Store
+  const ru = switchLanguage(store, 'ru')
+  assert.equal(ru.projects[0]!.description, 'Трекер')
+  assert.equal(switchLanguage(ru, 'en').projects[0]!.description, 'Tracker')
 })

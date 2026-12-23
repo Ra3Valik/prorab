@@ -1,7 +1,7 @@
 import { version } from '../../../package.json'
 import { isBotProject, isForeign, tr, type Language } from '../../shared/i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Folder, Project, Tool } from '../../shared/types'
+import type { Folder, Project, Store, Tool, View } from '../../shared/types'
 import { normalizeTelegram, normalizeUrl } from '../../shared/url'
 
 const TAGS = ['приложение', 'сайт', 'бот', 'библиотека'] as const
@@ -324,13 +324,15 @@ export function TrustDialog(props: { project: Project; command: string; onClose(
   )
 }
 
-export function SettingsForm(props: { language: Language; projectsDir: string; projects: Project[]; onClose(): void; onSave(language: Language, projectsDir: string, translate: Project[]): Promise<void> }) {
-  const [language, setLanguage] = useState(props.language)
+export function SettingsForm({ store, ...props }: { store: Store; onClose(): void; onSave(language: Language, projectsDir: string, view: Partial<View>, translate: Project[]): Promise<void> }) {
+  const [language, setLanguage] = useState(store.language)
+  const [start, setStart] = useState(store.view.start)
+  const [tray, setTray] = useState(store.view.tray)
   const [translate, setTranslate] = useState(false)
-  const [dir, setDir] = useState(props.projectsDir)
-  const foreign = props.projects.filter((p) => isForeign(p.description, language))
+  const [dir, setDir] = useState(store.projectsDir)
+  const foreign = store.projects.filter((p) => isForeign((language !== store.language && p.descriptions?.[language]) || p.description, language))
   return (
-    <Modal title={tr('Настройки')} submit={tr('Сохранить')} onClose={props.onClose} onSubmit={() => props.onSave(language, dir, translate ? foreign : [])}>
+    <Modal title={tr('Настройки')} submit={tr('Сохранить')} onClose={props.onClose} onSubmit={() => props.onSave(language, dir, { start, tray }, translate ? foreign : [])}>
       <label>
         {tr('Язык')}
         <select value={language} autoFocus onChange={(e) => setLanguage(e.target.value as Language)}>
@@ -342,6 +344,14 @@ export function SettingsForm(props: { language: Language; projectsDir: string; p
       {foreign.length > 0 && (
         <label className="check"><input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} />{tr('Перевести описания проектов с Claude ({n})', { n: foreign.length })}</label>
       )}
+      <label>
+        {tr('При запуске открывать')}
+        <select value={store.folders.some((f) => f.id === start) ? start : ''} onChange={(e) => setStart(e.target.value)}>
+          <option value="">{tr('Все проекты')}</option>
+          {store.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+        </select>
+      </label>
+      {!navigator.userAgent.includes('Macintosh') && <label className="check"><input type="checkbox" checked={tray} onChange={(e) => setTray(e.target.checked)} />{tr('По крестику прятать Prorab в трей, а не закрывать')}</label>}
       <div className="field">
         {tr('Папка для проектов')}
         <div className="path">

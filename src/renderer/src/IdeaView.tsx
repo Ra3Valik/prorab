@@ -1,12 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { tr } from '../../shared/i18n'
-import type { Account, Folder, Project, Task } from '../../shared/types'
+import { FullButton, Splitter } from './Layout'
+import type { Account, Folder, Project, Task, View } from '../../shared/types'
 import { Modal } from './forms'
 import { TaskList } from './Tasks'
 
 /** Проект без папки: идея или проект, который лежит на другом устройстве */
 export function IdeaView(props: {
   project: Project
+  view: View
+  onView(patch: Partial<View>): void
   folder: Folder | undefined
   markdown(text: string): ReactNode
   onEdit(): void
@@ -20,7 +23,7 @@ export function IdeaView(props: {
   const away = project.placed
   const [building, setBuilding] = useState(false)
   return (
-    <div className="stack">
+    <div className="stack" style={{ '--top': props.view.top ? `${props.view.top}px` : undefined } as React.CSSProperties}>
       <section className="tile fetch idea" style={{ '--c': props.folder?.color } as React.CSSProperties}>
         <h2>{away ? tr('Проект на другом устройстве') : tr('Идея')}</h2>
         <div>
@@ -33,10 +36,12 @@ export function IdeaView(props: {
             <button className="action" onClick={() => void window.prorab.pickFolder().then((path) => (path ? props.onFolder(path, false) : undefined)).catch(onError)}>{tr('Папка уже есть')}</button>
           </div>
         </div>
-        <button className="quiet edit" onClick={props.onEdit}>{tr('Изменить')}</button>
+        <div className="edit"><button className="quiet" onClick={props.onEdit}>{tr('Изменить')}</button><FullButton part="card" view={props.view} onView={props.onView} /></div>
       </section>
+      <Splitter axis="y" name="--top" min={90} label={tr('Высота карточки')} onDone={(top) => props.onView({ top })} />
       <section className="tile readme">
         <h2>{tr('Задачи')}</h2>
+        <FullButton part="work" view={props.view} onView={props.onView} />
         <div className="scroll"><TaskList project={project} onAsana={props.onAsana} onChange={props.onTasks} onError={onError} /></div>
       </section>
       {building && <BuildForm {...props} onClose={() => setBuilding(false)} />}

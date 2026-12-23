@@ -145,24 +145,39 @@ echo ${quote(tr('Стейджинг обновлён'))}
 `
 }
 
+/** Пакет с Compose v2: в Ubuntu и в репозитории самого Docker он называется по-разному */
+const FIND_COMPOSE = `P=; for p in docker-compose-plugin docker-compose-v2; do [ -z "$P" ] && apt-cache policy $p 2>/dev/null | grep -q 'Candidate: [0-9]' && P=$p; done`
+const ROOT = `R=; [ "$(id -u)" = 0 ] || R='sudo -n'`
+
+export async function installCompose(alias: string) {
+  await run(alias, `export LC_ALL=C DEBIAN_FRONTEND=noninteractive; ${ROOT}; ${FIND_COMPOSE}; [ -n "$P" ] && $R apt-get install -y --no-remove --no-upgrade --no-install-recommends $P >&2 </dev/null && docker compose version`, 240_000)
+}
+
 /** Свободные ресурсы и порт. Ничего не меняет */
 export async function checkStagingServer(alias: string, name: string): Promise<StagingServer> {
   if (!/^[a-z0-9-]+$/.test(name)) throw new Error(tr('Неверный формат данных'))
   const out = await run(alias, `export LC_ALL=C; ${DOCKER}
-echo "#compose $(command -v docker >/dev/null && $D info >/dev/null 2>&1 && $D compose version --short 2>/dev/null)"
+echo "#docker $(command -v docker >/dev/null && { $D info >/dev/null 2>&1 && echo ok || echo closed; })"
+echo "#compose $(command -v docker >/dev/null && $D compose version --short 2>/dev/null)"
+${ROOT}; ${FIND_COMPOSE}
+echo "#install $([ -n "$P" ] && $R true 2>/dev/null && echo 1)"
 echo "#mem $(awk '/^MemAvailable/{print $2}' /proc/meminfo)"
 echo "#disk $(df -Pk "$HOME" | awk 'NR==2{print $4}')"
 echo "#env $(test -f "$HOME/prorab/${name}/env" && echo 1)"
 echo "#ports" $(ss -ltnH 2>/dev/null | awk '{print $4}' | sed 's/.*://' | sort -un)
 exit 0`)
   const get = (key: string) => out.match(new RegExp(`^#${key} *(.*)$`, 'm'))?.[1]?.trim() ?? ''
-  if (!get('compose')) throw new Error(tr('На этом сервере нет Docker с Compose, или у пользователя нет к нему доступа. Стейджинг работает только с ним'))
   const [major = 0, minor = 0] = get('compose').replace(/^v/, '').split('.').map(Number)
-  if (major < 2 || (major === 2 && minor < 24)) throw new Error(tr('На сервере Docker Compose {version}, а нужен 2.24 или новее', { version: get('compose') }))
+  const old = major < 2 || (major === 2 && minor < 24)
+  const text =
+    !get('docker') ? tr('На этом сервере не установлен Docker. Стейджинг работает только с ним')
+    : get('docker') !== 'ok' ? tr('Docker на сервере есть, но он остановлен или пользователь не в группе docker')
+    : !get('compose') ? tr('Docker на сервере есть, но в нём нет команды docker compose. Старая программа docker-compose не подходит')
+    : old ? tr('На сервере Docker Compose {version}, а нужен 2.24 или новее', { version: get('compose') }) : ''
   const used = new Set(get('ports').split(' ').map(Number))
   let port = 8100
   while (used.has(port)) port++
-  return { memory: Number(get('mem')) * 1024, disk: Number(get('disk')) * 1024, port, env: get('env') === '1' }
+  return { memory: Number(get('mem')) * 1024, disk: Number(get('disk')) * 1024, port, env: get('env') === '1', ...(text && { problem: { text, install: !get('compose') && get('docker') === 'ok' && get('install') === '1' } }) }
 }
 
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)

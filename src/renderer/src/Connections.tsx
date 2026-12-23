@@ -21,6 +21,10 @@ export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps)
   const [copied, setCopied] = useState('')
   const [server, setServer] = useState<Server | null>(null)
 
+  const [access, setAccess] = useState<Record<string, string>>({})
+  // Проверяем молча: без сети ошибка здесь ни о чём не говорит
+  const loadAccess = () => void window.prorab.checkAccess().then(setAccess, () => {})
+  useEffect(loadAccess, [])
   const loadAccounts = () => window.prorab.accounts().then(setAccounts, onError)
   const loadSsh = () => {
     window.prorab.servers().then(setServers, onError)
@@ -49,14 +53,15 @@ export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps)
   if (server) return <ServerView server={server} onBack={() => setServer(null)} onError={onError} />
   return (
     <main className="connections">
-      <Services onError={onError} {...cloud} />
+      <Services onError={onError} access={access} onAccess={loadAccess} {...cloud} />
       <section className="tile wide">
         <h2>{tr('Аккаунты git')}</h2>
         {accounts.length === 0 && <p>{tr('Подключите GitHub или GitLab, чтобы выбирать репозитории из списка. Сами проекты без вас не добавятся.')}</p>}
         <ul className="rows">
           {accounts.map((a) => (
             <li key={a.id}>
-              <div><b>{a.login}</b><span>{a.base.replace(/^https?:\/\//, '')}</span></div>
+              <div><b>{a.login}</b><span>{a.base.replace(/^https?:\/\//, '')}</span>{access[a.id] && <span className="bad">{access[a.id]}</span>}</div>
+              {access[a.id] && <button className="action" onClick={() => setForm('account')}>{tr('Заменить токен')}</button>}
               <button className="action" onClick={() => setOpened(opened?.id === a.id ? null : a)}>
                 {opened?.id === a.id ? tr('Скрыть репозитории') : tr('Репозитории')}
               </button>
@@ -140,7 +145,7 @@ export function Connections({ onError, onCloned, ...cloud }: Props & CloudProps)
       </section>
 
       {form === 'account' && (
-        <AccountForm onError={onError} onClose={() => setForm(null)} onDone={async () => { await loadAccounts(); setForm(null) }} />
+        <AccountForm onError={onError} onClose={() => setForm(null)} onDone={async () => { await loadAccounts(); loadAccess(); setForm(null) }} />
       )}
       {form === 'server' && <ServerForm keys={keys} onClose={() => setForm(null)} onDone={() => { loadSsh(); setForm(null) }} />}
       {form === 'key' && <KeyForm onClose={() => setForm(null)} onDone={(key) => { loadSsh(); void copy(key); setForm(null) }} />}
