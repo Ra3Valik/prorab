@@ -492,6 +492,12 @@ const en = {
   'Токену нужно право создавать репозитории: repo у GitHub, api у GitLab.': 'The token must be allowed to create repositories: repo on GitHub, api on GitLab.',
   'Чтобы создать репозиторий и в GitHub или GitLab, подключите аккаунт в «Подключениях».': 'To create the repository on GitHub or GitLab too, connect an account in Connections.',
   'Открытый репозиторий, его увидят все': 'Public repository, visible to everyone',
+  // GitLab CI
+  'вызывает другой пайплайн': 'triggers another pipeline',
+  'выкатка или Docker': 'deployment or Docker',
+  'запускается вручную': 'manual',
+  'образ задан переменной': 'image comes from a variable',
+  'нет команд': 'no commands',
 } as const
 
 export type Key = keyof typeof en

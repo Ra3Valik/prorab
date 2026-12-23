@@ -169,7 +169,7 @@ export async function inspect(path: string): Promise<Inspection> {
     files, dirs, pkg, python: result.stack.includes('Python'), windows: process.platform === 'win32' && !parseWslPath(path),
   })
 
-  if (dirs.includes('.github')) result.commands.push(...(await detectPipelines(path)))
+  if (dirs.includes('.github') || files.includes('.gitlab-ci.yml')) result.commands.push(...(await detectPipelines(path)))
 
   const description = pkg.description || composer.description
   if (typeof description === 'string') result.description = description

@@ -6,6 +6,7 @@ import { isMap, parseDocument, type Document } from 'yaml'
 import { tr } from '../shared/i18n.ts'
 import type { Command } from '../shared/types'
 import { exec } from './exec.ts'
+import { planGitlab, SHARE } from './gitlab.ts'
 import { parseWslPath } from './runner.ts'
 
 const VERSION = '0.2.99'
@@ -79,20 +80,26 @@ export function planWorkflow(text: string): Plan | null {
 
 const FOLDER = '.github/workflows'
 
-/** Что из GitHub Actions можно прогнать на этом компьютере */
+/** Команды для всего пайплайна и для каждой его задачи */
+function describe(plan: Omit<Plan, 'doc'>, command: string, missing: string[] = []): Command[] {
+  const jobs = plan.jobs.filter((j) => !j.problem)
+  if (!jobs.length) return []
+  const skipped = [...plan.jobs.filter((j) => j.problem).map((j) => `${j.title} (${j.problem})`), ...jobs.flatMap((j) => j.skipped), ...missing]
+  return [
+    { kind: 'pipeline', command, title: plan.name, skipped },
+    ...(jobs.length > 1 ? jobs.map((j): Command => ({ kind: 'pipeline', command: `${command} -j ${j.id}`, title: `${plan.name}: ${j.title}`, skipped: j.skipped })) : []),
+  ]
+}
+
+/** Что из GitHub Actions и GitLab CI можно прогнать на этом компьютере */
 export async function detectPipelines(path: string): Promise<Command[]> {
   const files = await readdir(join(path, FOLDER)).catch(() => [])
   const out: Command[] = []
+  const gitlab = await planGitlab(path, isRisky, IMAGE)
+  if (gitlab) out.push(...describe(gitlab, 'act -W .gitlab-ci.yml', gitlab.missing))
   for (const file of files.filter((f) => /^[\w.-]+\.ya?ml$/.test(f)).sort()) {
     const plan = planWorkflow(await readFile(join(path, FOLDER, file), 'utf8').catch(() => ''))
-    const jobs = plan?.jobs.filter((j) => !j.problem) ?? []
-    if (!plan || !jobs.length) continue
-    const command = `act -W ${FOLDER}/${file}`
-    const skipped = [...plan.jobs.filter((j) => j.problem).map((j) => `${j.title} (${j.problem})`), ...jobs.flatMap((j) => j.skipped)]
-    out.push({ kind: 'pipeline', command, title: plan.name || file, skipped })
-    if (jobs.length > 1) {
-      for (const j of jobs) out.push({ kind: 'pipeline', command: `${command} -j ${j.id}`, title: `${plan.name || file}: ${j.title}`, skipped: j.skipped })
-    }
+    if (plan) out.push(...describe({ ...plan, name: plan.name || file }, `act -W ${FOLDER}/${file}`))
   }
   return out
 }
@@ -143,8 +150,8 @@ async function removeContainers(distro: string | null, name: string): Promise<vo
 
 /** Готовит безопасную копию workflow и команду для её запуска */
 export async function preparePipeline(dir: string, path: string, command: string): Promise<{ shell: string; clean(): Promise<void> }> {
-  const [, file, job] = command.match(/^act -W \.github\/workflows\/([\w.-]+)(?: -j ([\w-]+))?$/) ?? []
-  const plan = file && planWorkflow(await readFile(join(path, FOLDER, file), 'utf8'))
+  const [, source, job] = command.match(/^act -W (\.gitlab-ci\.yml|\.github\/workflows\/[\w.-]+)(?: -j ([\w-]+))?$/) ?? []
+  const plan = source === '.gitlab-ci.yml' ? await planGitlab(path, isRisky, IMAGE) : source && planWorkflow(await readFile(join(path, source), 'utf8'))
   if (!plan) throw new Error(tr('Такой команды в проекте больше нет'))
   // По имени workflow act называет контейнеры, по нему же мы их потом находим
   const name = `prorab-${randomBytes(4).toString('hex')}`
@@ -152,7 +159,7 @@ export async function preparePipeline(dir: string, path: string, command: string
   plan.doc.set('on', [plan.event])
   const copy = join(dir, `${name}.yml`)
   await mkdir(dir, { recursive: true })
-  await writeFile(copy, plan.doc.toString({ lineWidth: 0 }))
+  await writeFile(copy, plan.doc.toString({ lineWidth: 0 }).replaceAll(SHARE, `act-${name}-share`))
 
   const wsl = parseWslPath(path)
   const place = async (target: string) =>

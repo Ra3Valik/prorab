@@ -13,7 +13,8 @@ import { sorted, term } from '../src/shared/tasks.ts'
 import { readEvent } from '../src/main/claude.ts'
 import { itemCommand, parseState } from '../src/main/servers.ts'
 import { collectFacts, findEdges, mergeAnswer, type Facts } from '../src/main/links.ts'
-import { planWorkflow } from '../src/main/pipelines.ts'
+import { detectPipelines, isRisky, planWorkflow } from '../src/main/pipelines.ts'
+import { planGitlab } from '../src/main/gitlab.ts'
 import { explainSsh, parseServers, serverBlock } from '../src/main/ssh.ts'
 import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
@@ -437,4 +438,28 @@ test('git: изменения, неотправленные коммиты и н
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   }
+})
+
+test('GitLab CI: extends, reference, стадии и рискованные задачи', async () => {
+  const dir = temp()
+  mkdirSync(join(dir, 'ci'))
+  writeFileSync(join(dir, 'ci', 'base.yml'), '.node:\n  image: node:$V\n  before_script: [node -v]\n')
+  writeFileSync(join(dir, '.gitlab-ci.yml'), [
+    'include: [{ local: /ci/base.yml }, { template: Sec.yml }]', 'stages: [build, test, deploy]', 'variables: { V: "22", DIR: $CI_PROJECT_DIR/x }',
+    '.s: { script: [echo shared] }',
+    'build it: { extends: .node, stage: build, script: [!reference [.s, script], npm run build], artifacts: { paths: [dist/] } }',
+    'unit: { extends: .node, script: [npm test], services: [postgres:16], variables: { P: "`id` $(id)" } }',
+    'prod: { stage: deploy, script: [ssh host] }', 'img: { stage: build, image: docker, script: [docker build .] }', 'hand: { script: [ls], when: manual }', 'dyn: { image: $SECRET_IMG, script: [ls] }',
+  ].join('\n'))
+  const plan = (await planGitlab(dir, isRisky, 'ubuntu'))!
+  assert.deepEqual(plan.jobs.filter((j) => j.problem).map((j) => j.title), ['prod', 'img', 'hand', 'dyn'])
+  const { jobs } = plan.doc.toJS()
+  assert.deepEqual(Object.keys(jobs), ['build-it', 'unit'])
+  assert.equal(jobs['build-it'].container.image, 'node:22')
+  assert.deepEqual(jobs.unit.needs, ['build-it'])
+  assert.deepEqual(Object.keys(jobs.unit.services), ['postgres'])
+  assert.match(jobs['build-it'].steps[0].run, /node -v[\s\S]*echo shared[\s\S]*npm run build[\s\S]*for f in dist\//)
+  assert.match(jobs.unit.steps[0].run, /export P="\\`id\\` \\\$\(id\)"/)
+  assert.deepEqual((await detectPipelines(dir)).map((c) => c.command), ['act -W .gitlab-ci.yml', 'act -W .gitlab-ci.yml -j build-it', 'act -W .gitlab-ci.yml -j unit'])
+  assert.equal(plan.missing.length, 1)
 })
