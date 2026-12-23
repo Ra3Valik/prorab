@@ -28,6 +28,8 @@ export type Project = {
   /** Ссылка на репозиторий без логина, чтобы установить проект на другом устройстве */
   repo: string
   staging: Staging | null
+  /** Проект в Asana, откуда берутся задачи. mine: только назначенные мне */
+  asana: { id: string; name: string; mine: boolean } | null
 }
 
 /** Стейджинг на своём сервере: папка ~/prorab/<name>, наружу открыт port, внутри это service и его порт target */
@@ -38,7 +40,9 @@ export type StagingPlan = { kind: 'compose' | 'dockerfile' | 'node' | 'build' | 
 export type StagingServer = { memory: number; disk: number; port: number; env: boolean }
 
 /** due в формате ГГГГ-ММ-ДД */
-export type Task = { id: string; title: string; done: boolean; due: string | null }
+export type Task = { id: string; title: string; done: boolean; due: string | null; /** id в Asana, если задача оттуда */ asana?: string }
+export type AsanaProject = { id: string; name: string; workspace: string }
+export type AsanaTask = { id: string; title: string; due: string | null }
 
 /** changed: изменённые файлы без коммита, ahead: коммиты, которых нет на сервере, behind: которых нет здесь */
 export type GitState = { changed: number; ahead: number; behind: number }
@@ -137,7 +141,7 @@ export type CloudAccount = { url: string; email: string; at: number | null }
 export type CloudLogin = { url: string; key: string; email: string; password: string; create: boolean }
 
 /** Что подключено по ключу */
-export type Services = { claude: boolean }
+export type Services = { claude: boolean; asana: boolean }
 export type Idea = { name: string; description: string; features: string }
 
 export type Api = {
@@ -170,6 +174,14 @@ export type Api = {
   services(): Promise<Services>
   /** Проверяет ключ бесплатным запросом и сохраняет. Без ключа подсказки идут через Claude Code */
   connectClaude(key: string): Promise<void>
+  connectAsana(token: string): Promise<void>
+  asanaProjects(): Promise<AsanaProject[]>
+  asanaTasks(projectId: string, mine: boolean): Promise<AsanaTask[]>
+  /** Ставит или снимает отметку «сделано» в самой Asana */
+  asanaComplete(taskId: string, done: boolean): Promise<void>
+  /** Новая версия Prorab или null */
+  checkUpdate(): Promise<string | null>
+  installUpdate(): Promise<void>
   disconnectService(name: keyof Services): Promise<void>
   /** Переводит на язык интерфейса, порядок сохраняется */
   translate(texts: string[]): Promise<string[]>

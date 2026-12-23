@@ -11,6 +11,7 @@ export function IdeaView(props: {
   markdown(text: string): ReactNode
   onEdit(): void
   onTasks(tasks: Task[]): void
+  onAsana(asana: Project['asana']): Promise<void>
   onFolder(path: string, staging: boolean): Promise<void>
   onInstall(): void
   onError(e: unknown): void
@@ -36,7 +37,7 @@ export function IdeaView(props: {
       </section>
       <section className="tile readme">
         <h2>{tr('Задачи')}</h2>
-        <div className="scroll"><TaskList projectId={project.id} tasks={project.tasks} onChange={props.onTasks} onError={onError} /></div>
+        <div className="scroll"><TaskList project={project} onAsana={props.onAsana} onChange={props.onTasks} onError={onError} /></div>
       </section>
       {building && <BuildForm {...props} onClose={() => setBuilding(false)} />}
     </div>

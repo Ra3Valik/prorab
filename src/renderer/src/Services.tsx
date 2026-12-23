@@ -17,7 +17,7 @@ export type ServicesProps = {
 export function Services({ onError, cloud, cloudError, onSync, onCloud }: ServicesProps) {
   const [syncing, setSyncing] = useState(false)
   const [state, setState] = useState<State | null>(null)
-  const [form, setForm] = useState<'claude' | 'cloud' | null>(null)
+  const [form, setForm] = useState<'claude' | 'asana' | 'cloud' | null>(null)
   const load = () => window.prorab.services().then(setState, onError)
   useEffect(() => void load(), [])
   const disconnect = (name: keyof State) => window.prorab.disconnectService(name).then(load, onError)
@@ -52,8 +52,20 @@ export function Services({ onError, cloud, cloudError, onSync, onCloud }: Servic
             <button className="action" onClick={() => setForm('claude')}>{tr('Подключить ключ API')}</button>
           )}
         </li>
+        <li>
+          <div>
+            <b>Asana</b>
+            <span>{state?.asana ? tr('Подключена. Свяжите проект с Asana на его вкладке «Задачи».') : tr('Задачи из Asana появятся рядом с вашими, в нужных проектах.')}</span>
+          </div>
+          {state?.asana ? (
+            <button className="quiet" onClick={() => void disconnect('asana')}>{tr('Отключить')}</button>
+          ) : (
+            <button className="action" onClick={() => setForm('asana')}>{tr('Подключить')}</button>
+          )}
+        </li>
       </ul>
       {form === 'cloud' && <CloudForm url={cloud?.url ?? ''} email={cloud?.email ?? ''} onClose={() => setForm(null)} onDone={async () => { await onCloud(); await onSync(); setForm(null) }} />}
+      {form === 'asana' && <AsanaForm onClose={() => setForm(null)} onDone={async () => { await load(); setForm(null) }} />}
       {form === 'claude' && <KeyForm onClose={() => setForm(null)} onDone={async () => { await load(); setForm(null) }} />}
     </section>
   )
@@ -118,6 +130,20 @@ function CloudForm(props: { url: string; email: string; onClose(): void; onDone(
       <label className="check"><input type="checkbox" checked={login.create} onChange={(e) => setLogin({ ...login, create: e.target.checked })} />{tr('У меня ещё нет аккаунта, создать')}</label>
       {note && <p className="good" role="status">{note}</p>}
       <p className="dim">{tr('Папки на диске, токены, ключи и разрешения на запуск не покидают этот компьютер.')}</p>
+    </Modal>
+  )
+}
+
+function AsanaForm(props: { onClose(): void; onDone(): Promise<void> }) {
+  const [token, setToken] = useState('')
+  return (
+    <Modal title="Asana" submit={tr('Подключить')} onClose={props.onClose} onSubmit={async () => { await window.prorab.connectAsana(token); await props.onDone() }}>
+      <label>
+        {tr('Личный токен доступа')}
+        <input type="password" value={token} required autoFocus autoComplete="off" onChange={(e) => setToken(e.target.value)} />
+        <small>{tr('Токен шифруется и остаётся только на этом компьютере.')}</small>
+      </label>
+      <p><button type="button" className="link" onClick={() => void window.prorab.openUrl('https://app.asana.com/0/my-apps')}>{tr('Создать токен в Asana')}</button></p>
     </Modal>
   )
 }

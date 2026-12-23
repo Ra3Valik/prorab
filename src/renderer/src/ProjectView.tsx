@@ -181,6 +181,7 @@ export function ProjectView(props: {
   onReset(): void
   git: GitState | undefined
   onTasks(tasks: Task[]): void
+  onAsana(asana: Project['asana']): Promise<void>
 }) {
   const { project, folder, onError, runs } = props
   const [found, setFound] = useState<Inspection | null>(null)
@@ -384,7 +385,7 @@ export function ProjectView(props: {
           <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Claude{props.chat?.running && ' …'}</button>
         </h2>
         {tab === 'tasks' ? (
-          <div className="scroll"><TaskList projectId={project.id} tasks={project.tasks} onChange={props.onTasks} onError={onError} /></div>
+          <div className="scroll"><TaskList project={project} onAsana={props.onAsana} onChange={props.onTasks} onError={onError} /></div>
         ) : tab === 'chat' ? (
           <ChatTab project={project} chat={props.chat} markdown={markdown} onSend={props.onSend} onReset={props.onReset} onError={onError} />
         ) : tab === 'run' ? (

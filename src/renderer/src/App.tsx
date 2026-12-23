@@ -6,6 +6,7 @@ import { applyCloud, same, toCloud, type Cloud } from '../../shared/cloud'
 import { STAGING, type Chat, type ChatMode, type CloudAccount, type Folder, type GitState, type Group, type Project, type Run, type ServerAccess, type Store, type Task } from '../../shared/types'
 import { Connections } from './Connections'
 import { InstallForm } from './InstallForm'
+import { mergeAsana } from '../../shared/tasks'
 import { StagingForm } from './StagingForm'
 import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
 import { Links, newProject } from './Links'
@@ -14,7 +15,7 @@ import { gitText, markdownOf, ProjectView } from './ProjectView'
 import { TasksPage } from './Tasks'
 
 type Start = { project: Project; command: string }
-type Dialog = { kind: 'install' | 'staging' | 'unstage'; project: Project } | { kind: 'installed'; project: Project; guide: string; setup: string | null } | { kind: 'group'; items: Start[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
+type Dialog = { kind: 'update' } | { kind: 'install' | 'staging' | 'unstage'; project: Project } | { kind: 'installed'; project: Project; guide: string; setup: string | null } | { kind: 'group'; items: Start[] } | { kind: 'act'; project: Project; command: string } | { kind: 'settings' } | { kind: 'project'; project: Project; isNew: boolean; summary: string } | { kind: 'folder'; folder: Folder; isNew: boolean } | { kind: 'trust'; project: Project; command: string; run(project: Project): void }
 
 const isMac = navigator.userAgent.includes('Macintosh')
 
@@ -149,6 +150,14 @@ export function App() {
     }
   }
 
+  const [version, setVersion] = useState<string | null>(null)
+  useEffect(() => {
+    const check = () => void window.prorab.checkUpdate().then(setVersion, () => {})
+    check()
+    const timer = setInterval(check, 6 * 60 * 60_000)
+    return () => clearInterval(timer)
+  }, [])
+
   const online = !!store && !!cloud
   useEffect(() => {
     if (!online) return
@@ -203,13 +212,36 @@ export function App() {
     for (const { project, command } of items) await window.prorab.start(project.id, command)
   }
 
-  const setTasks = (projectId: string, tasks: Task[]) =>
-    void update((old) => ({ ...old, projects: old.projects.map((p) => (p.id === projectId ? { ...p, tasks } : p)) })).catch(fail)
+  const patchProject = (projectId: string, change: (p: Project) => Partial<Project>) =>
+    update((old) => ({ ...old, projects: old.projects.map((p) => (p.id === projectId ? { ...p, ...change(p) } : p)) }))
+
+  async function setTasks(projectId: string, tasks: Task[]) {
+    const old = latest.current!.projects.find((p) => p.id === projectId)?.tasks ?? []
+    const ticked = tasks.filter((t) => t.asana && old.some((o) => o.id === t.id && o.done !== t.done))
+    try {
+      await patchProject(projectId, () => ({ tasks }))
+      for (const t of ticked) await window.prorab.asanaComplete(t.asana!, t.done)
+    } catch (e) {
+      fail(e)
+      // В Asana отметка не попала, возвращаем как было
+      const back = new Map(ticked.map((t) => [t.id, !t.done]))
+      if (back.size) await patchProject(projectId, (p) => ({ tasks: p.tasks.map((t) => ({ ...t, done: back.get(t.id) ?? t.done })) })).catch(fail)
+    }
+  }
+
+  /** Привязывает проект к Asana, обновляет задачи оттуда или отвязывает (null) */
+  async function syncAsana(projectId: string, asana: Project['asana']) {
+    const incoming = asana && (await window.prorab.asanaTasks(asana.id, asana.mine))
+    await patchProject(projectId, (p) => {
+      const own = asana?.id === p.asana?.id && asana?.mine === p.asana?.mine ? p.tasks : p.tasks.filter((t) => !t.asana)
+      return { asana, tasks: incoming ? mergeAsana(own, incoming) : own }
+    })
+  }
 
   function addIdea() {
     const project: Project = {
       id: crypto.randomUUID(), name: '', description: '', path: '', folderId, tags: [], localUrl: '', stagingUrl: '',
-      telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', placed: false, repo: '', staging: null,
+      telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', placed: false, repo: '', staging: null, asana: null,
     }
     setDialog({ kind: 'project', project, isNew: true, summary: '' })
   }
@@ -363,6 +395,7 @@ export function App() {
             {tr('Изменить папку')}
           </button>
         )}
+        {version && <button className="action" onClick={() => setDialog({ kind: 'update' })}>{tr('Обновить до {version}', { version })}</button>}
         <button className="quiet" aria-pressed={page === 'tasks'} onClick={() => setPage(page === 'tasks' ? 'projects' : 'tasks')}>{tr('Задачи')}</button>
         <button className="quiet" aria-pressed={page === 'links'} onClick={() => { setLinkGroup(null); setPage(page === 'links' ? 'projects' : 'links') }}>{tr('Связи')}</button>
         <button className="quiet" aria-pressed={page === 'connections'} title={cloudError && tr('Синхронизация не удалась: {error}', { error: cloudError })} onClick={() => setPage(page === 'connections' ? 'projects' : 'connections')}>{tr('Подключения')}{cloudError && <span className="bad"> !</span>}</button>
@@ -384,7 +417,7 @@ export function App() {
       )}
 
       {page === 'tasks' ? (
-        <TasksPage projects={projects} onChange={setTasks} onOpen={reveal} />
+        <TasksPage projects={projects} onChange={(id, tasks) => void setTasks(id, tasks)} onOpen={reveal} />
       ) : page === 'links' ? (
         <Links
           key={linkGroup}
@@ -498,7 +531,8 @@ export function App() {
               folder={folders.find((f) => f.id === selected.folderId)}
               markdown={markdownOf(fail)}
               onEdit={() => setDialog({ kind: 'project', project: selected, isNew: false, summary: '' })}
-              onTasks={(tasks) => setTasks(selected.id, tasks)}
+              onTasks={(tasks) => void setTasks(selected.id, tasks)}
+              onAsana={(asana) => syncAsana(selected.id, asana)}
               onFolder={async (path, staging) => {
                 await giveFolder(selected.id, path)
                 if (staging) setDialog({ kind: 'staging', project: latest.current!.projects.find((p) => p.id === selected.id)! })
@@ -516,7 +550,8 @@ export function App() {
               runs={runs.filter((r) => r.projectId === selected.id)}
               onStart={(command) => void start(selected, command)}
               git={git[selected.id]}
-              onTasks={(tasks) => setTasks(selected.id, tasks)}
+              onTasks={(tasks) => void setTasks(selected.id, tasks)}
+              onAsana={(asana) => syncAsana(selected.id, asana)}
               chat={chats.find((c) => c.projectId === selected.id)}
               onSend={(prompt, mode, server) => sendChat(selected, prompt, mode, server)}
               onStaging={(remove) => setDialog({ kind: remove ? 'unstage' : 'staging', project: selected })}
@@ -596,6 +631,12 @@ export function App() {
         >
           <p>{tr('Prorab выполнит эти команды с вашими правами. Разрешайте, только если доверяете коду. Для этих проектов вопрос больше не появится.')}</p>
           {dialog.items.map(({ project, command }) => <code key={project.id}>{project.name}: {command}</code>)}
+        </Modal>
+      )}
+      {dialog?.kind === 'update' && (
+        <Modal title={tr('Обновление Prorab')} submit={tr('Обновить и перезапустить')} onClose={() => setDialog(null)} onSubmit={() => window.prorab.installUpdate()}>
+          <p>{tr('Prorab скачает версию {version} и перезапустится. Всё, что запущено из него, остановится. Проекты и настройки останутся.', { version: version ?? '' })}</p>
+          <p><button type="button" className="link" onClick={() => void window.prorab.openUrl(`https://github.com/Ra3Valik/prorab/releases/tag/v${version}`).catch(fail)}>{tr('Что нового')}</button></p>
         </Modal>
       )}
       {dialog?.kind === 'staging' && (

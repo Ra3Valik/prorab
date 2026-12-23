@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/Ra3Valik/prorab/actions/workflows/ci.yml/badge.svg)](https://github.com/Ra3Valik/prorab/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Ra3Valik/prorab?color=1793D1)](https://github.com/Ra3Valik/prorab/releases)
-![Platform](https://img.shields.io/badge/platform-Windows-333333)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-333333)
 [![License](https://img.shields.io/badge/license-MIT-333333)](LICENSE)
 
 [Features](#features) • [Installation](#installation) • [Development](#development) • [Roadmap](#roadmap) • [Security](#security)
@@ -30,6 +30,7 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Tests** in one click.
 - **Unfinished work at a glance.** The list shows which projects have uncommitted changes or commits you have not pushed.
 - **Tasks** with due dates in every project, and one list of everything that is due.
+- **Asana.** Link a project to Asana, and its open tasks appear next to your own. Completing one here completes it in Asana.
 - **Project ideas.** Write down a description, key features and tasks before there is any code. When you are ready, Prorab creates the folder, the README and a GitHub or GitLab repository.
 - **Local pipelines.** Run GitHub Actions and GitLab CI in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker.
 - **Claude Code in a project.** Write a prompt, choose whether Claude may only read, edit files or also run commands, and follow the work. The same conversation can be continued in a terminal. Requires [Claude Code](https://claude.com/claude-code).
@@ -93,9 +94,19 @@ curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/prorab_ping" -H "apikey: $SUPABASE_
 
 ## Installation
 
-Download `Prorab-Setup-<version>.exe` from [Releases](https://github.com/Ra3Valik/prorab/releases) and run it.
+Download the file for your system from [Releases](https://github.com/Ra3Valik/prorab/releases):
 
-The installer is not code-signed yet, so Windows SmartScreen may show a warning.
+| System | File |
+|---|---|
+| Windows | `Prorab-Setup-<version>.exe` |
+| Linux | `Prorab-<version>-x86_64.AppImage`, or the `.deb` for Debian and Ubuntu |
+| macOS | `Prorab-<version>-arm64.dmg` for Apple silicon, `x64` for Intel |
+
+The builds are not code-signed yet. Windows SmartScreen may show a warning: choose **More info → Run anyway**. On macOS allow the app in **System Settings → Privacy & Security** after the first attempt to open it.
+
+Prorab is developed on Windows. The Linux and macOS versions are new and less tested; Claude Code cannot be opened in a terminal from them yet.
+
+When a new version is out, a button appears in the title bar. On Windows and in the AppImage it downloads and installs the update, elsewhere it opens the release page.
 
 ## Development
 
@@ -152,8 +163,8 @@ git push --follow-tags
 - [x] **Your servers:** see and control a VPS or shared hosting from Prorab
 - [x] **AI:** ideas, project analysis, README drafts and translation of project descriptions via Claude Code CLI or the Claude API
 - [x] **Staging:** create staging environments on your own servers, also right from an idea
-- [ ] **Distribution:** auto-updates, macOS and Linux builds
-- [ ] **Asana** integration
+- [x] **Distribution:** auto-updates, macOS and Linux builds
+- [x] **Asana** integration
 
 ## Security
 
@@ -163,6 +174,7 @@ git push --follow-tags
 - Sync sends project names, descriptions, tags, addresses, tasks, commands and repository links to your Supabase project, where row level security keeps them readable only by your account. Folder paths, tokens, keys and permissions to run commands stay on the computer, and a command that arrives from another device needs your confirmation before it runs.
 - A staging deployment stops if the project would open any port other than the one you chose. Its `.env` is stored only on the server. Prorab never touches a server folder that it did not create for the same project.
 - With view-only access to a server Claude gets three ready-made actions: overview, logs and reading files. Files that usually hold secrets are refused. This list cannot cover every case, so do not give access to a server whose files Claude must not see. In the mode that allows running commands, Claude Code acts as you on your own computer.
+- Updates come only from this repository's releases over HTTPS and are verified by checksum before they are installed.
 - Local pipelines run in containers without access to Docker, your GitHub token or files listed in `.gitignore`. The download of act is verified by checksum.
 - Prompts in a project go to Claude Code with your own account. It can read the project's files and applies your Claude Code settings. What it may change depends on the mode you choose, and actions that would need a confirmation are denied.
 - Opening a server only reads its state. Nothing is restarted without your confirmation. The Alwaysdata API key is encrypted and stays on your computer.

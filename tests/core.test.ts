@@ -9,7 +9,7 @@ import { createServer } from 'node:http'
 import { checkGit, cloneRepo, explainGit, fetchLogin, fetchRepos, gitBase, parseDistros, createRepo, gitState, parseStatus } from '../src/main/git.ts'
 import { parseContainers, probe } from '../src/main/docker.ts'
 import { moveProject, ordered, togglePin, byDependencies } from '../src/shared/order.ts'
-import { sorted, term } from '../src/shared/tasks.ts'
+import { mergeAsana, newTask, sorted, term } from '../src/shared/tasks.ts'
 import { askApi, checkKey, draftReadme, suggestIdea, suggestTasks, translate } from '../src/main/ai.ts'
 import { applyCloud, merge3, toCloud, type Cloud } from '../src/shared/cloud.ts'
 import { composeFile, planStaging } from '../src/main/staging.ts'
@@ -24,7 +24,7 @@ import { detectCommands } from '../src/main/commands.ts'
 import { createRunner, findUrl, parseWslPath } from '../src/main/runner.ts'
 import { emptyStore, loadStore, saveStore } from '../src/main/store.ts'
 import { parseProcesses } from '../src/main/tools.ts'
-import type { Project, Store } from '../src/shared/types.ts'
+import type { Project, Store, Task } from '../src/shared/types.ts'
 import { isForeign, languageOf, setLanguage, switchLanguage, tr, translations } from '../src/shared/i18n.ts'
 import { normalizeTelegram, normalizeUrl } from '../src/shared/url.ts'
 
@@ -86,7 +86,7 @@ test('старый файл данных без новых полей читае
   writeFileSync(file, JSON.stringify({ version: 1, folders: [], projects: [old] }))
   const { store, backup } = loadStore(file)
   assert.equal(backup, undefined)
-  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', repo: '', placed: true, staging: null })
+  assert.deepEqual(store.projects[0], { ...old, telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', repo: '', placed: true, staging: null, asana: null })
   assert.deepEqual(store.tools, [])
 })
 
@@ -560,7 +560,7 @@ test('слияние: правки с двух устройств не теря�
 })
 
 test('облако: пути и доверие остаются на компьютере', () => {
-  const p = (id: string, extra: object = {}): Project => ({ id, name: id, description: '', path: 'C:\\' + id, folderId: null, tags: [], localUrl: '', stagingUrl: '', telegram: '', commands: [], trusted: true, needs: ['docker'], tasks: [], features: '', placed: true, staging: null, repo: 'https://git.example.com/' + id, ...extra })
+  const p = (id: string, extra: object = {}): Project => ({ id, name: id, description: '', path: 'C:\\' + id, folderId: null, tags: [], localUrl: '', stagingUrl: '', telegram: '', commands: [], trusted: true, needs: ['docker'], tasks: [], features: '', placed: true, staging: null, asana: null, repo: 'https://git.example.com/' + id, ...extra })
   const home: Store = { ...emptyStore(), projects: [p('1', { name: 'app', repo: 'https://git.example.com/app' }), p('idea', { path: '', placed: false, repo: '' })], pins: { all: ['1'] } }
   const cloud = JSON.parse(JSON.stringify(toCloud(home))) as Cloud
   assert.ok(!JSON.stringify(cloud).includes('C:'))
@@ -605,4 +605,13 @@ test('стейджинг: как собрать и что открыть нар�
   assert.match(override, /ports: !override \["8100:80"\]/)
   assert.throws(() => composeFile(compose, null, { ...staging, service: 'nope' }))
   assert.match(composeFile(null, 'RUN echo $d', staging), /\$\$d/)
+})
+
+test('задачи из Asana не трогают свои', () => {
+  const own = newTask('своя')
+  const [a, b] = mergeAsana([own], [{ id: '1', title: 'раз', due: '2026-01-02' }]) as [Task, Task]
+  assert.deepEqual([a, b.title, b.due, b.asana], [own, 'раз', '2026-01-02', '1'])
+  const next = mergeAsana([own, b, { ...b, id: 'x', asana: '2', done: true }], [{ id: '2', title: 'два', due: null }, { id: '3', title: 'три', due: null }])
+  assert.deepEqual(next.map((t) => [t.title, t.done]), [['своя', false], ['раз', true], ['два', false], ['три', false]])
+  assert.equal(next[1]!.id, b.id)
 })

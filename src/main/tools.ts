@@ -20,6 +20,7 @@ export function parseProcesses(output: string): Set<string> {
 
 async function dockerPath(): Promise<string> {
   if (process.platform === 'darwin') return '/Applications/Docker.app'
+  if (process.platform === 'linux') return '/opt/docker-desktop/bin/docker-desktop'
   return join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Docker', 'Docker', 'Docker Desktop.exe')
 }
 

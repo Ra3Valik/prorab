@@ -51,6 +51,7 @@ export function assertStore(v: unknown): asserts v is Store {
       (p) =>
         hasStrings(p, ['id', 'name', 'description', 'path', 'localUrl', 'stagingUrl', 'telegram', 'features', 'repo']) &&
         typeof p.placed === 'boolean' &&
+        (p.asana === null || hasStrings(p.asana, ['id', 'name'])) &&
         (p.staging === null || hasStrings(p.staging, ['server', 'name', 'service'])) &&
         Array.isArray(p.tasks) &&
         p.tasks.every((t) => hasStrings(t, ['id', 'title']) && typeof t.done === 'boolean' && (t.due === null || typeof t.due === 'string')) &&
@@ -75,7 +76,7 @@ export function loadStore(file: string): { store: Store; backup?: string } {
     store.tools ??= []
     store.language ??= 'ru'
     store.projectsDir ??= ''
-    store.projects = store.projects.map((p: { path: string }) => ({ telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', repo: '', placed: p.path !== '', staging: null, ...p }))
+    store.projects = store.projects.map((p: { path: string }) => ({ telegram: '', commands: [], trusted: false, needs: null, tasks: [], features: '', repo: '', placed: p.path !== '', staging: null, asana: null, ...p }))
     // До появления ручного порядка список шёл по алфавиту
     if (!store.pins) store.projects.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'ru'))
     store.pins ??= {}

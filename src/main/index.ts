@@ -1,13 +1,16 @@
 import { languageOf, setLanguage, tr } from '../shared/i18n.ts'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, Notification, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, Notification, shell } from 'electron'
 import { access, readdir, writeFile } from 'node:fs/promises'
+import { exec } from './exec'
 import { join } from 'node:path'
 import { STAGING, type Api, type GitState, type Project } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { askApi, askCli, checkKey, draftReadme, suggestIdea, suggestTasks, translate, type Ask } from './ai'
 import { addAccount, credentials, listAccounts, removeAccount } from './accounts'
+import { createAsana } from './asana'
 import { createChats, openTerminal } from './claude'
 import { createCloud } from './cloud'
+import { crypt } from './crypt'
 import { containers, stopContainers } from './docker'
 import { checkGit, checkRemote, cloneRepo, createRepo, fetchRepos, gitState, gitSystems, setIdentity, wslDistros } from './git'
 import { inspect, originOf } from './inspect'
@@ -19,6 +22,7 @@ import { addServer, checkServer, createKey, fingerprints, listKeys, listServers 
 import { createSecrets } from './secrets'
 import { checkStagingServer, planStaging, prepareStaging, removeStaging } from './staging'
 import { loadStore, saveStore } from './store'
+import { checkUpdate, installUpdate } from './update'
 import { toolPath, toolStatuses } from './tools'
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -46,9 +50,11 @@ const chats = createChats(
   },
 )
 
-const hosting = createHosting(() => join(app.getPath('userData'), 'hosting.json'), safeStorage)
+const hosting = createHosting(() => join(app.getPath('userData'), 'hosting.json'), crypt)
 
-const secrets = createSecrets(() => join(app.getPath('userData'), 'secrets.json'), safeStorage)
+const secrets = createSecrets(() => join(app.getPath('userData'), 'secrets.json'), crypt)
+
+const asana = createAsana(() => secrets.get('asana'))
 
 const cloud = createCloud(() => join(app.getPath('userData'), 'cloud.json'), secrets)
 
@@ -217,13 +223,32 @@ const api: Api = {
     await openTerminal(findOnDisk(projectId).path, chats.list().find((c) => c.projectId === projectId)?.session ?? null)
   },
   async services() {
-    return { claude: secrets.get('claude') !== null }
+    return { claude: secrets.get('claude') !== null, asana: secrets.get('asana') !== null }
   },
   async connectClaude(key) {
     const clean = String(key).trim()
     if (!/^[\w-]{20,300}$/.test(clean)) throw new Error(tr('Это не похоже на ключ Claude API'))
     await checkKey(clean)
     secrets.set('claude', clean)
+  },
+  async connectAsana(token) {
+    const clean = String(token).trim()
+    if (!/^[\w/:.-]{20,300}$/.test(clean)) throw new Error(tr('Это не похоже на токен'))
+    await asana.check(clean)
+    secrets.set('asana', clean)
+  },
+  async asanaProjects() {
+    return asana.projects()
+  },
+  async asanaTasks(projectId, mine) {
+    return asana.tasks(String(projectId), mine === true)
+  },
+  async asanaComplete(taskId, done) {
+    await asana.complete(String(taskId), done === true)
+  },
+  checkUpdate,
+  async installUpdate() {
+    await installUpdate(stopAll)
   },
   async disconnectService(name) {
     secrets.set(String(name), null)
@@ -414,17 +439,33 @@ app.on('second-instance', () => {
 app.on('activate', () => window ?? createWindow())
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
 
-app.on('before-quit', (event) => {
+/** Останавливает всё запущенное и убирает за пайплайнами */
+async function stopAll() {
   runner.stopAll()
   chats.stopAll()
-  if (!cleanups.size) return
-  event.preventDefault()
   const all = [...cleanups]
   cleanups.clear()
-  void Promise.allSettled(all.map((clean) => clean())).then(() => app.quit())
+  await Promise.allSettled(all.map((clean) => clean()))
+}
+
+app.on('before-quit', (event) => {
+  const wait = cleanups.size > 0
+  const done = stopAll()
+  if (!wait) return
+  event.preventDefault()
+  void done.then(() => app.quit())
 })
 
-app.whenReady().then(() => {
+/** Программа, открытая из меню macOS или Linux, не видит PATH из настроек оболочки: Homebrew, nvm, ~/.local/bin */
+async function loadPath() {
+  if (process.platform === 'win32') return
+  const { out } = await exec(process.env.SHELL || '/bin/sh', ['-ilc', 'echo "prorab:$PATH:prorab"'], { timeout: 5000 })
+  const path = out.match(/prorab:(\/.*):prorab/)?.[1]
+  if (path) process.env.PATH = path
+}
+
+app.whenReady().then(async () => {
+  await loadPath()
   setLanguage(languageOf(app.getLocale()))
   for (const [name, handler] of Object.entries(api)) {
     ipcMain.handle(name, (_event, ...args) => (handler as (...a: unknown[]) => unknown)(...args))

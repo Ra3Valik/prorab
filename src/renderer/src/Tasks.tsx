@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { tr } from '../../shared/i18n'
+import { Modal } from './forms'
 import { doneCount, newTask, sorted, term, type Term } from '../../shared/tasks'
-import type { Project, Task } from '../../shared/types'
+import type { AsanaProject, Project, Task } from '../../shared/types'
 
 type Change = (tasks: Task[]) => void
 
@@ -12,6 +13,7 @@ function TaskRow({ task, tasks, project, onChange, onOpen }: { task: Task; tasks
       <input type="checkbox" checked={task.done} aria-label={task.title} onChange={(e) => patch({ done: e.target.checked })} />
       <input
         className="title"
+        readOnly={!!task.asana}
         key={task.title}
         defaultValue={task.title}
         aria-label={tr('Название задачи')}
@@ -27,10 +29,13 @@ function TaskRow({ task, tasks, project, onChange, onOpen }: { task: Task; tasks
         type="date"
         className={!task.done && term(task) === 'overdue' ? 'late' : undefined}
         value={task.due ?? ''}
+        readOnly={!!task.asana}
         aria-label={tr('Срок')}
         onChange={(e) => patch({ due: e.target.value || null })}
       />
-      <button className="quiet" aria-label={tr('Удалить задачу {title}', { title: task.title })} title={tr('Удалить')} onClick={() => onChange(tasks.filter((t) => t.id !== task.id))}>×</button>
+      {task.asana ? (
+        <button className="link" title={tr('Открыть задачу в Asana')} onClick={() => void window.prorab.openUrl(`https://app.asana.com/0/0/${task.asana}`)}>Asana</button>
+      ) : <button className="quiet" aria-label={tr('Удалить задачу {title}', { title: task.title })} title={tr('Удалить')} onClick={() => onChange(tasks.filter((t) => t.id !== task.id))}>×</button>}
     </li>
   )
 }
@@ -45,13 +50,15 @@ export function Progress({ tasks }: { tasks: Task[] }) {
   )
 }
 
-export function TaskList({ projectId, tasks, onChange, onError }: { projectId: string; tasks: Task[]; onChange: Change; onError(e: unknown): void }) {
+export function TaskList({ project, onChange, onAsana, onError }: { project: Project; onChange: Change; onAsana(asana: Project['asana']): Promise<void>; onError(e: unknown): void }) {
+  const { id: projectId, tasks } = project
   const [ideas, setIdeas] = useState<string[] | 'wait' | null>(null)
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
   return (
     <div className="task-list">
       {tasks.length > 0 && <Progress tasks={tasks} />}
+      <AsanaRow asana={project.asana} onAsana={onAsana} onError={onError} />
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -130,5 +137,59 @@ export function TasksPage(props: { projects: Project[]; onChange(projectId: stri
         </section>
       )}
     </main>
+  )
+}
+
+/** Привязка к Asana. Пока она не подключена, ничего не показывает */
+function AsanaRow({ asana, onAsana, onError }: { asana: Project['asana']; onAsana(asana: Project['asana']): Promise<void>; onError(e: unknown): void }) {
+  const [connected, setConnected] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [list, setList] = useState<AsanaProject[] | null>(null)
+  const [chosen, setChosen] = useState('')
+  const [mine, setMine] = useState(true)
+  const run = (work: Promise<unknown>) => {
+    setBusy(true)
+    void work.catch(onError).finally(() => setBusy(false))
+  }
+  useEffect(() => {
+    window.prorab.services().then((s) => {
+      setConnected(s.asana)
+      if (s.asana && asana) run(onAsana(asana))
+    }, onError)
+  }, [])
+  if (!connected) return asana && <p className="dim">{tr('Задачи связаны с Asana, но на этом компьютере она не подключена.')}</p>
+  return (
+    <>
+      {asana ? (
+        <div className="controls">
+          <span>{tr('Asana: {name}', { name: asana.name })}{asana.mine && `, ${tr('только мои')}`}</span>
+          <button className="link" disabled={busy} onClick={() => run(onAsana(asana))}>{busy ? tr('Обновляю…') : tr('Обновить')}</button>
+          <button className="link" disabled={busy} title={tr('Задачи из Asana пропадут отсюда, в самой Asana ничего не изменится')} onClick={() => run(onAsana(null))}>{tr('Отвязать')}</button>
+        </div>
+      ) : (
+        <button className="link" disabled={busy} onClick={() => run(window.prorab.asanaProjects().then(setList))}>{busy ? tr('Загружаю…') : tr('Взять задачи из Asana')}</button>
+      )}
+      {list && (
+        <Modal
+          title={tr('Задачи из Asana')}
+          submit={tr('Связать')}
+          onClose={() => setList(null)}
+          onSubmit={async () => {
+            await onAsana({ id: chosen, name: list.find((p) => p.id === chosen)!.name, mine })
+            setList(null)
+          }}
+        >
+          <label>
+            {tr('Проект в Asana')}
+            <select value={chosen} required autoFocus onChange={(e) => setChosen(e.target.value)}>
+              <option value="">{tr('Выберите проект')}</option>
+              {list.map((p) => <option key={p.id} value={p.id}>{p.name}, {p.workspace}</option>)}
+            </select>
+          </label>
+          <label className="check"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{tr('Только назначенные мне')}</label>
+          <p className="dim">{tr('Название и срок меняются в Asana. Отметка о выполнении здесь сразу закроет задачу и там.')}</p>
+        </Modal>
+      )}
+    </>
   )
 }

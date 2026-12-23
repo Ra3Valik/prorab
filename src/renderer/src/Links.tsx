@@ -282,6 +282,7 @@ export async function newProject(path: string, folderId: string | null): Promise
       placed: true,
       repo: found.remote ?? '',
       staging: null,
+      asana: null,
     },
   }
 }

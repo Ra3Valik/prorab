@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- Prorab tells you about a new version and installs it with one button.
+- First builds for Linux (AppImage, deb) and macOS (dmg).
+- Asana: link a project, see its open tasks next to your own and complete them from Prorab.
+
 ## 0.11.0
 
 - Create a staging on your own server over SSH: Prorab deploys the last commit with Docker, opens a single port and shows the progress. Works for Compose, Dockerfile, Node.js, static sites and ideas without code.
