@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0
+## 0.8.1
 
 - Uncommitted changes and unpushed commits are shown in the project list and on the project card.
 - Tasks with due dates in every project, one list across all projects and progress.

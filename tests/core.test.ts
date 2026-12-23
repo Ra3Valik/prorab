@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -423,6 +423,13 @@ test('git: изменения, неотправленные коммиты и н
   const dir = mkdtempSync(join(tmpdir(), 'prorab-test-'))
   try {
     assert.equal(await gitState(dir), null)
+    // Чистый компьютер: почта для коммитов не указана, пустая папка не остаётся
+    writeFileSync(join(dir, 'config'), '')
+    process.env.GIT_CONFIG_GLOBAL = join(dir, 'config')
+    process.env.GIT_CONFIG_NOSYSTEM = '1'
+    await assert.rejects(createRepo(null, dir, 'my-idea', true, ''), /почта/)
+    assert.ok(!existsSync(join(dir, 'my-idea')))
+    writeFileSync(join(dir, 'config'), '[user]\n\tname = t\n\temail = t@example.com\n')
     const { path, warning } = await createRepo(null, dir, 'my-idea', true, '# Идея\n')
     assert.equal(warning, '')
     assert.equal(readFileSync(join(path, 'README.md'), 'utf8'), '# Идея\n')
@@ -436,6 +443,8 @@ test('git: изменения, неотправленные коммиты и н
     await assert.rejects(createRepo(null, dir, 'my-idea', true, ''))
     await assert.rejects(createRepo(null, dir, '../x', true, ''))
   } finally {
+    delete process.env.GIT_CONFIG_GLOBAL
+    delete process.env.GIT_CONFIG_NOSYSTEM
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   }
 })
