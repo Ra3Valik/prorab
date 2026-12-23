@@ -125,7 +125,7 @@ const en = {
   'Только проверка. Не выполнятся шаги, которым нужен сервер или секреты: {steps}': 'Check only. Steps that need a server or secrets will not run: {steps}',
   'Первый прогон пайплайна': 'First pipeline run',
   'Скачать и запустить': 'Download and run',
-  'Prorab скачает с GitHub программу act (9 МБ), она выполняет GitHub Actions в Docker. При первом прогоне Docker загрузит образ Ubuntu, около 600 МБ.':
+  'Prorab скачает с GitHub программу act (9 МБ), она выполняет пайплайны в Docker. При первом прогоне Docker загрузит образ Ubuntu, около 600 МБ.':
     'Prorab will download act (9 MB) from GitHub, a program that runs GitHub Actions in Docker. On the first run Docker pulls an Ubuntu image of about 600 MB.',
   'Выкатка, шаги с секретами и шаги с Docker не выполняются. Файлы из .gitignore, например .env, и ваши токены пайплайн не получит.':
     'Deployment, steps with secrets and steps with Docker are not run. The pipeline does not get your tokens or files listed in .gitignore, such as .env.',

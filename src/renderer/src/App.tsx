@@ -522,7 +522,7 @@ export function App() {
             void start(dialog.project, dialog.command)
           }}
         >
-          <p>{tr('Prorab скачает с GitHub программу act (9 МБ), она выполняет GitHub Actions в Docker. При первом прогоне Docker загрузит образ Ubuntu, около 600 МБ.')}</p>
+          <p>{tr('Prorab скачает с GitHub программу act (9 МБ), она выполняет пайплайны в Docker. При первом прогоне Docker загрузит образ Ubuntu, около 600 МБ.')}</p>
           <p>{tr('Выкатка, шаги с секретами и шаги с Docker не выполняются. Файлы из .gitignore, например .env, и ваши токены пайплайн не получит.')}</p>
         </Modal>
       )}

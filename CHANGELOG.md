@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- Uncommitted changes and unpushed commits are shown in the project list and on the project card.
+- Tasks with due dates in every project, one list across all projects and progress.
+- Project ideas without a folder: description, key features and tasks. When it is time to build, Prorab creates the folder, the README and a repository in GitHub or GitLab.
+- Start all projects of a group at once, dependencies first.
+- GitLab CI jobs run on your own computer in Docker, like GitHub Actions already did.
+
 ## 0.7.1
 
 - The app version and a link to its changes are shown in the settings.

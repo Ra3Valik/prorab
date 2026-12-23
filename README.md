@@ -28,9 +28,12 @@ Once you have more than a handful of projects, some live in Windows, some in WSL
 - **Run and stop.** Commands are detected from `package.json`, Composer, Artisan, Django, Python entry points, Go, Cargo and Docker Compose. You can add your own.
 - **Live output.** Every command has its own log, exit status and a link to the local server once it is listening.
 - **Tests** in one click.
-- **Local pipelines.** Run GitHub Actions in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker.
+- **Unfinished work at a glance.** The list shows which projects have uncommitted changes or commits you have not pushed.
+- **Tasks** with due dates in every project, and one list of everything that is due.
+- **Project ideas.** Write down a description, key features and tasks before there is any code. When you are ready, Prorab creates the folder, the README and a GitHub or GitLab repository.
+- **Local pipelines.** Run GitHub Actions and GitLab CI in Docker on your own computer. Prorab downloads [act](https://github.com/nektos/act) when you first need it and skips deployment, steps with secrets and steps that use Docker.
 - **Claude Code in a project.** Write a prompt, choose whether Claude may only read, edit files or also run commands, and follow the work. The same conversation can be continued in a terminal. Requires [Claude Code](https://claude.com/claude-code).
-- **Links between projects.** Group the parts of one system and get a diagram of what depends on what. Prorab finds links in `.env.example`, Compose files and packages, and Claude Code can add the rest.
+- **Links between projects.** Group the parts of one system, start them together and get a diagram of what depends on what. Prorab finds links in `.env.example`, Compose files and packages, and Claude Code can add the rest.
 - **Dependencies.** See whether Docker, OSPanel or any other program a project needs is running, and start it from the project card.
 - **Git accounts.** Connect several GitHub and GitLab accounts, including self-hosted GitLab, and clone a repository straight into Prorab.
 - **SSH.** Servers come from your `~/.ssh/config`. Check that you can log in, add a server or create a key.
@@ -116,15 +119,15 @@ git push --follow-tags
 - [x] **Dependencies:** start Docker Desktop, OSPanel and other tools a project needs
 - [x] **Git and SSH:** multiple GitHub and GitLab accounts, self-hosted GitLab, SSH keys, servers
 - [x] **Local pipelines:** run GitHub Actions on your own machine
-- [ ] **GitLab CI** on your own machine
+- [x] **GitLab CI** on your own machine
 - [ ] **Account:** sync between devices, install a project from the cloud
-- [ ] **Tasks and groups:** due dates, progress, running related services together
-- [ ] **Project ideas:** start with just a description, key features and tasks, no folder needed. When it is time to build, connect git, create the repository and deploy staging right from the idea
+- [x] **Tasks and groups:** due dates, progress, running related services together
+- [x] **Project ideas:** start with just a description, key features and tasks, no folder needed. When it is time to build, create the repository right from the idea
 - [x] **Links:** groups of related projects and a dependency diagram, from code or with Claude Code
 - [x] **Claude Code in projects:** send a prompt to a local project from Prorab and follow the work
 - [x] **Your servers:** see and control a VPS or shared hosting from Prorab
 - [ ] **AI:** ideas, project analysis, README drafts and translation of project descriptions via Claude Code CLI or the Claude API
-- [ ] **Staging:** create staging environments on your own servers
+- [ ] **Staging:** create staging environments on your own servers, also right from an idea
 - [ ] **Distribution:** auto-updates, macOS and Linux builds
 - [ ] **Asana** integration
 
