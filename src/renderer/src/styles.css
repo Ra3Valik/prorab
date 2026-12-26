@@ -377,6 +377,8 @@ button[aria-busy='true']:disabled { opacity: .75; }
 .update-progress { display: grid; gap: 6px; color: var(--dim); font-size: 12.5px; }
 .update-progress .gauge i { transition: width .3s; }
 .task-wait { flex: none; color: var(--dim); }
+.list .show-away { display: flex; align-items: center; gap: 8px; padding: 8px 14px 0; color: var(--dim); font-size: 12.5px; cursor: pointer; }
+.list .show-away input { width: 15px; height: 15px; flex: none; accent-color: var(--arch); }
 @media (prefers-reduced-motion: reduce) {
   .spinner, button[aria-busy='true']::before { animation-duration: 2s; }
   .activity::before { animation-duration: 3s; }

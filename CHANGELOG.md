@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+
+- Hide projects that live on another device from the list with one switch. Prorab remembers the choice.
+
 ## 0.16.0
 
 - Every action now answers: a short message in the corner after saving, completing a task, cloning, connecting a service and so on. Errors stay until you close them.

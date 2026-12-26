@@ -86,8 +86,10 @@ export type View = {
   /** Порядок задач. Сделанные всегда в конце */
   tasks: 'date' | 'name'
   hideDone: boolean
+  /** Прятать в списке проекты, которые лежат на другом устройстве */
+  hideAway: boolean
 }
-export const DEFAULT_VIEW: View = { start: '', side: 'full', list: 0, top: 0, commands: 0, full: '', tray: true, awake: '', tasks: 'date', hideDone: false }
+export const DEFAULT_VIEW: View = { start: '', side: 'full', list: 0, top: 0, commands: 0, full: '', tray: true, awake: '', tasks: 'date', hideDone: false, hideAway: false }
 
 export type Command = {
   kind: 'setup' | 'start' | 'test' | 'pipeline' | 'staging' | 'other'

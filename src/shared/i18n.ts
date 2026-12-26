@@ -800,6 +800,8 @@ const en = {
   'По дате': 'By date',
   'По имени': 'By name',
   'Показывать сделанные': 'Show completed',
+  'Показывать «не здесь» ({n})': 'Show “not here” ({n})',
+  'Проекты, которые добавлены на другом устройстве, а здесь их папки нет': 'Projects added on another device that have no folder here',
   'сделано {date}': 'done {date}',
   'Убрать из Prorab, в Asana задача останется': 'Remove from Prorab, the task stays in Asana',
   'Открытые': 'Open',

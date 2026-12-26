@@ -171,7 +171,12 @@ export function App() {
   const activeTag = tag && tags.includes(tag) ? tag : null
   const view = folderId ?? 'all'
   const pins = store?.pins[view] ?? []
+  /** Проект добавлен на другом устройстве, а здесь его папки нет */
+  const isAway = (p: Project) => p.placed && !p.path
+  const away = inFolder.filter(isAway).length
+  const hideAway = store?.view.hideAway ?? false
   const visible = ordered(inFolder, pins)
+    .filter((p) => !(hideAway && isAway(p)))
     .filter((p) => !activeTag || p.tags.includes(activeTag))
     .filter((p) => [p.name, p.description, p.path, ...p.tags].some((s) => s.toLowerCase().includes(needle)))
   const selected = visible.find((p) => p.id === selectedId) ?? visible[0]
@@ -427,6 +432,8 @@ export function App() {
     setTag(null)
     setQuery('')
     setSelectedId(project.id)
+    // Иначе проект с другого устройства не найдётся в списке
+    if (isAway(project) && hideAway) setView({ hideAway: false })
   }
 
   useEffect(() => {
@@ -597,6 +604,12 @@ export function App() {
                   <button key={t} aria-pressed={t === activeTag} onClick={() => setTag(t === activeTag ? null : t)}>{t}</button>
                 ))}
               </div>
+            )}
+            {away > 0 && (
+              <label className="show-away" title={tr('Проекты, которые добавлены на другом устройстве, а здесь их папки нет')}>
+                <input type="checkbox" checked={!hideAway} onChange={(e) => setView({ hideAway: !e.target.checked })} />
+                {tr('Показывать «не здесь» ({n})', { n: away })}
+              </label>
             )}
             <ul>
               {visible.map((p) => (
