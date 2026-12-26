@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { RepoPicker, repoLink } from './Repos'
 import type { Folder, Project, Store, Tool, View } from '../../shared/types'
 import { normalizeTelegram, normalizeUrl } from '../../shared/url'
+import { toast, track } from './feedback'
 
 const TAGS = ['приложение', 'сайт', 'бот', 'библиотека'] as const
 const COLORS = [
@@ -19,7 +20,11 @@ export function Modal(props: {
   submit: string
   /** false, пока отправлять нечего */
   ready?: boolean
-  remove?: { label: string; confirm: string; run(): Promise<void> }
+  /** Текст на кнопке, пока идёт дело, например «Сохраняю…» */
+  submitting?: string
+  /** Сообщение после успеха */
+  done?: string
+  remove?: { label: string; confirm: string; done?: string; run(): Promise<void> }
   onClose(): void
   onSubmit(): Promise<void>
   children: ReactNode
@@ -29,17 +34,19 @@ export function Modal(props: {
   const [error, setError] = useState('')
   useEffect(() => ref.current?.showModal(), [])
 
-  const [busy, setBusy] = useState(false)
-  const run = (action: () => Promise<void>) => {
-    setBusy(true)
+  const [busy, setBusy] = useState<'submit' | 'remove' | null>(null)
+  const run = (kind: 'submit' | 'remove', action: () => Promise<void>, done?: string) => {
+    setBusy(kind)
     setError('')
-    return action().catch((e) => setError(errorText(e))).finally(() => setBusy(false))
+    return track(action())
+      .then(() => done && toast(done), (e) => setError(errorText(e)))
+      .finally(() => setBusy(null))
   }
 
   return (
     <dialog ref={ref} className="tile" onClose={props.onClose} aria-label={props.title}>
       <h2>{props.title}</h2>
-      <form onSubmit={(e) => { e.preventDefault(); void run(props.onSubmit) }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!busy) void run('submit', props.onSubmit, props.done) }}>
         {props.children}
         {error && <p className="bad" role="alert">{error}</p>}
         <div className="actions">
@@ -47,13 +54,15 @@ export function Modal(props: {
             <button
               type="button"
               className="danger"
-              onClick={() => (confirming ? void run(props.remove!.run) : setConfirming(true))}
+              disabled={!!busy}
+              aria-busy={busy === 'remove'}
+              onClick={() => (confirming ? void run('remove', props.remove!.run, props.remove!.done) : setConfirming(true))}
             >
               {confirming ? props.remove.confirm : props.remove.label}
             </button>
           )}
           <button type="button" className="quiet" onClick={() => ref.current?.close()}>{tr('Отмена')}</button>
-          <button className="primary" disabled={busy || props.ready === false}>{props.submit}</button>
+          <button className="primary" disabled={!!busy || props.ready === false} aria-busy={busy === 'submit'}>{busy === 'submit' ? (props.submitting ?? props.submit) : props.submit}</button>
         </div>
       </form>
     </dialog>
@@ -93,7 +102,7 @@ export function ProjectForm(props: {
   const ask = (question: Promise<Partial<Project>>) => {
     setAsking(true)
     setProblem('')
-    question.then(set, (e) => setProblem(errorText(e))).finally(() => setAsking(false))
+    track(question).then(set, (e) => setProblem(errorText(e))).finally(() => setAsking(false))
   }
 
   const [custom, setCustom] = useState(props.tools)
@@ -131,7 +140,9 @@ export function ProjectForm(props: {
     <Modal
       title={p.placed ? (props.isNew ? tr('Новый проект') : tr('Изменить проект')) : props.isNew ? tr('Новая идея') : tr('Изменить идею')}
       submit={!props.isNew ? tr('Сохранить') : p.placed ? tr('Добавить проект') : tr('Записать идею')}
-      remove={props.isNew ? undefined : { label: tr('Убрать из Prorab'), confirm: tr('Точно убрать? Файлы останутся на диске'), run: props.onRemove }}
+      submitting={tr('Сохраняю…')}
+      done={!props.isNew ? tr('Сохранено') : p.placed ? tr('Проект добавлен') : tr('Идея записана')}
+      remove={props.isNew ? undefined : { label: tr('Убрать из Prorab'), confirm: tr('Точно убрать? Файлы останутся на диске'), done: tr('Проект {name} убран из Prorab', { name: props.project.name }), run: props.onRemove }}
       onClose={props.onClose}
       onSubmit={() =>
         props.onSave({
@@ -174,12 +185,12 @@ export function ProjectForm(props: {
       )}
       <div className="assist">
         {!p.placed && (
-          <button type="button" className="link" disabled={asking} onClick={() => ask(window.prorab.suggestIdea({ name: p.name, description: p.description, features: p.features }))}>
+          <button type="button" className="link" disabled={asking} aria-busy={asking} onClick={() => ask(window.prorab.suggestIdea({ name: p.name, description: p.description, features: p.features }))}>
             {asking ? tr('Claude думает…') : p.name || p.description ? tr('Развить идею с Claude') : tr('Придумать идею с Claude')}
           </button>
         )}
         {p.placed && isForeign(p.description) && (
-          <button type="button" className="link" disabled={asking} onClick={() => ask(window.prorab.translate([p.description]).then(([description]) => ({ description })))}>
+          <button type="button" className="link" disabled={asking} aria-busy={asking} onClick={() => ask(window.prorab.translate([p.description]).then(([description]) => ({ description })))}>
             {asking ? tr('Перевожу…') : tr('Перевести описание')}
           </button>
         )}
@@ -310,7 +321,8 @@ export function FolderForm(props: {
     <Modal
       title={props.isNew ? tr('Новая папка') : tr('Изменить папку')}
       submit={props.isNew ? tr('Создать папку') : tr('Сохранить')}
-      remove={props.isNew ? undefined : { label: tr('Удалить папку'), confirm: tr('Точно удалить? Проекты останутся'), run: props.onRemove }}
+      done={props.isNew ? tr('Папка создана') : tr('Сохранено')}
+      remove={props.isNew ? undefined : { label: tr('Удалить папку'), confirm: tr('Точно удалить? Проекты останутся'), done: tr('Папка удалена'), run: props.onRemove }}
       onClose={props.onClose}
       onSubmit={() => props.onSave({ ...f, name: f.name.trim() })}
     >
@@ -356,7 +368,14 @@ export function SettingsForm({ store, update, ...props }: { store: Store; /** В
   const [dir, setDir] = useState(store.projectsDir)
   const foreign = store.projects.filter((p) => isForeign((language !== store.language && p.descriptions?.[language]) || p.description, language))
   return (
-    <Modal title={tr('Настройки')} submit={tr('Сохранить')} onClose={props.onClose} onSubmit={() => props.onSave(language, dir, { start, tray }, translate ? foreign : [])}>
+    <Modal
+      title={tr('Настройки')}
+      submit={tr('Сохранить')}
+      submitting={translate && foreign.length ? tr('Перевожу…') : tr('Сохраняю…')}
+      done={tr('Настройки сохранены')}
+      onClose={props.onClose}
+      onSubmit={() => props.onSave(language, dir, { start, tray }, translate ? foreign : [])}
+    >
       <label>
         {tr('Язык')}
         <select value={language} autoFocus onChange={(e) => setLanguage(e.target.value as Language)}>
@@ -391,7 +410,7 @@ export function SettingsForm({ store, update, ...props }: { store: Store; /** В
       </p>
       <div className="controls">
         {update ? <button type="button" className="primary" onClick={props.onUpdate}>{tr('Обновить до {version}', { version: update })}</button> : (
-          <button type="button" className="action" disabled={check === 'wait'} onClick={() => { setCheck('wait'); window.prorab.checkUpdate(true).then((v) => { props.onFound(v); setCheck('latest') }, (e) => setCheck(new Error(errorText(e)))) }}>
+          <button type="button" className="action" disabled={check === 'wait'} aria-busy={check === 'wait'} onClick={() => { setCheck('wait'); track(window.prorab.checkUpdate(true)).then((v) => { props.onFound(v); setCheck('latest') }, (e) => setCheck(new Error(errorText(e)))) }}>
             {check === 'wait' ? tr('Проверяю…') : tr('Проверить обновления')}
           </button>
         )}

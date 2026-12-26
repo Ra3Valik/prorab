@@ -1,6 +1,7 @@
 import { tr } from '../../shared/i18n'
 import { useEffect, useState } from 'react'
 import type { Account, AccountKind, GitCheck, GitSystem, Ping, Repo, Server, SshKey } from '../../shared/types'
+import { Spinner, toast, track } from './feedback'
 import { Modal } from './forms'
 import { ServerView } from './ServerView'
 import { Services, type ServicesProps } from './Services'
@@ -42,18 +43,22 @@ export function Connections({ onError, onCloned, open, onOpen, ...cloud }: Props
     void loadGit()
   }, [])
 
+  const [checking, setChecking] = useState<string[]>([])
   function check(alias: string, acceptNew = false) {
-    setChecks((old) => ({ ...old, [alias]: { ok: true, text: tr('проверяю…') } }))
-    return window.prorab.checkServer(alias, acceptNew).then((r) => setChecks((old) => ({ ...old, [alias]: r })), onError)
+    setChecking((old) => [...old, alias])
+    return track(window.prorab.checkServer(alias, acceptNew))
+      .then((r) => setChecks((old) => ({ ...old, [alias]: r })), onError)
+      .finally(() => setChecking((old) => old.filter((a) => a !== alias)))
   }
 
   function checkGit({ name, distro }: GitSystem) {
     const show = (result?: GitCheck[] | 'checking') => setGitChecks((old) => ({ ...old, [name]: result }))
     show('checking')
-    window.prorab.checkGit(distro).then(show, (e) => { show(); onError(e) })
+    track(window.prorab.checkGit(distro)).then(show, (e) => { show(); onError(e) })
   }
 
-  const copy = (key: SshKey) => window.prorab.copy(key.publicKey).then(() => setCopied(key.name), onError)
+  const copy = (key: SshKey) => window.prorab.copy(key.publicKey).then(() => { setCopied(key.name); toast(tr('Открытый ключ {name} скопирован', { name: key.name })) }, onError)
+  const [removing, setRemoving] = useState('')
 
   if (open) return <ServerView {...open} onBack={() => onOpen(null)} onError={onError} />
   return (
@@ -72,7 +77,14 @@ export function Connections({ onError, onCloned, open, onOpen, ...cloud }: Props
               </button>
               <button
                 className="quiet"
-                onClick={() => window.prorab.removeAccount(a.id).then(() => { setOpened(null); return loadAccounts() }).catch(onError)}
+                disabled={removing === a.id}
+                aria-busy={removing === a.id}
+                onClick={() => {
+                  setRemoving(a.id)
+                  track(window.prorab.removeAccount(a.id).then(() => { setOpened(null); return loadAccounts() }))
+                    .then(() => toast(tr('Аккаунт {login} отключён', { login: a.login })), onError)
+                    .finally(() => setRemoving(''))
+                }}
               >
                 {tr('Отключить')}
               </button>
@@ -94,15 +106,15 @@ export function Connections({ onError, onCloned, open, onOpen, ...cloud }: Props
                 <div>
                   <b>{s.alias}</b>
                   <span>{s.user && `${s.user}@`}{s.host}{s.port !== 22 && `:${s.port}`}</span>
-                  {result && <span className={result.text === tr('проверяю…') ? '' : result.ok ? 'good' : 'bad'}>{result.text}</span>}
+                  {checking.includes(s.alias) ? <span><Spinner />{tr('проверяю…')}</span> : result && <span className={result.ok ? 'good' : 'bad'}>{result.text}</span>}
                 </div>
                 {withKey && !withKey.includes(s.alias) && /\.alwaysdata\.(net|com)$/i.test(s.host) && <button className="action" onClick={() => onOpen({ server: s, askKey: true })}>{tr('Подключить ключ API')}</button>}
-                {result?.unknown && (
+                {result?.unknown && !checking.includes(s.alias) && (
                   <button className="quiet" onClick={() => window.prorab.fingerprints(s.alias).then((prints) => setForm({ trust: s.alias, prints }), onError)}>
                     {tr('Познакомиться')}
                   </button>
                 )}
-                <button className="quiet" onClick={() => void check(s.alias)}>{tr('Проверить')}</button>
+                <button className="quiet" disabled={checking.includes(s.alias)} aria-busy={checking.includes(s.alias)} onClick={() => void check(s.alias)}>{tr('Проверить')}</button>
                 <button className="action" onClick={() => onOpen({ server: s, askKey: false })}>{tr('Открыть')}</button>
               </li>
             )
@@ -128,7 +140,7 @@ export function Connections({ onError, onCloned, open, onOpen, ...cloud }: Props
       <section className="tile wide">
         <h2>{tr('Git на этом компьютере')}</h2>
         <p>{tr('Проверка делает пробный коммит во временной папке и пробует войти на сервер git с правом записи. В проекты и на сервер ничего не попадает.')}</p>
-        {!systems && <p>{tr('Проверяю…')}</p>}
+        {!systems && <p><Spinner />{tr('Проверяю…')}</p>}
         <ul className="rows">
           {systems?.map((s) => {
             const result = gitChecks[s.name]
@@ -141,7 +153,7 @@ export function Connections({ onError, onCloned, open, onOpen, ...cloud }: Props
               </div>
               {s.version && <button className="quiet" onClick={() => setForm({ identity: s })}>{tr('Изменить подпись')}</button>}
               {s.version && (
-                <button className="action" disabled={result === 'checking'} onClick={() => checkGit(s)}>
+                <button className="action" disabled={result === 'checking'} aria-busy={result === 'checking'} onClick={() => checkGit(s)}>
                   {result === 'checking' ? tr('Проверяю…') : tr('Проверить коммит и пуш')}
                 </button>
               )}
@@ -162,10 +174,11 @@ export function Connections({ onError, onCloned, open, onOpen, ...cloud }: Props
         <Modal
           title={tr('Первое подключение')}
           submit={tr('Отпечаток верный, подключиться')}
+          submitting={tr('Подключаюсь…')}
           onClose={() => setForm(null)}
           onSubmit={async () => {
-            setForm(null)
             await check(form.trust, true)
+            setForm(null)
           }}
         >
           <p>{tr('Сверьте отпечаток {name} с тем, что показывает хостинг. Если он не совпадает, подключаться нельзя.', { name: form.trust })}</p>
@@ -187,8 +200,10 @@ function Repos({ account, onError, onCloned }: Props & { account: Account }) {
   async function clone(repo: Repo) {
     setCloning(repo.name)
     try {
-      const path = await window.prorab.clone(account.id, repo.url)
-      if (path) onCloned(path)
+      const path = await track(window.prorab.clone(account.id, repo.url))
+      if (!path) return
+      toast(tr('Репозиторий {name} склонирован', { name: repo.name }))
+      onCloned(path)
     } catch (e) {
       onError(e)
     } finally {
@@ -196,7 +211,7 @@ function Repos({ account, onError, onCloned }: Props & { account: Account }) {
     }
   }
 
-  if (!repos) return <p>{tr('Загружаю репозитории…')}</p>
+  if (!repos) return <p><Spinner />{tr('Загружаю репозитории…')}</p>
   const needle = query.trim().toLowerCase()
   const visible = repos.filter((r) => `${r.name} ${r.description}`.toLowerCase().includes(needle))
   return (
@@ -206,7 +221,7 @@ function Repos({ account, onError, onCloned }: Props & { account: Account }) {
         {visible.map((r) => (
           <li key={r.name}>
             <div><b>{r.name}</b>{r.description && <span>{r.description}</span>}</div>
-            <button className="action" disabled={!!cloning} onClick={() => void clone(r)}>
+            <button className="action" disabled={!!cloning} aria-busy={cloning === r.name} onClick={() => void clone(r)}>
               {cloning === r.name ? tr('Клонирую…') : tr('Клонировать')}
             </button>
           </li>
@@ -230,6 +245,8 @@ function AccountForm(props: { onClose(): void; onDone(): Promise<void>; onError(
     <Modal
       title={tr('Подключить аккаунт')}
       submit={tr('Подключить')}
+      submitting={tr('Проверяю токен…')}
+      done={tr('Аккаунт подключён')}
       onClose={props.onClose}
       onSubmit={async () => {
         await window.prorab.addAccount(kind, host, token)
@@ -277,6 +294,7 @@ function ServerForm(props: { keys: SshKey[]; onClose(): void; onDone(): void }) 
     <Modal
       title={tr('Новый сервер')}
       submit={tr('Добавить сервер')}
+      done={tr('Сервер добавлен в ~/.ssh/config')}
       onClose={props.onClose}
       onSubmit={async () => {
         await window.prorab.addServer(s)
@@ -305,7 +323,7 @@ function ServerForm(props: { keys: SshKey[]; onClose(): void; onDone(): void }) 
 function KeyForm(props: { onClose(): void; onDone(key: SshKey): void }) {
   const [name, setName] = useState('')
   return (
-    <Modal title={tr('Новый SSH-ключ')} submit={tr('Создать и скопировать')} onClose={props.onClose} onSubmit={async () => props.onDone(await window.prorab.createKey(name))}>
+    <Modal title={tr('Новый SSH-ключ')} submit={tr('Создать и скопировать')} submitting={tr('Создаю ключ…')} onClose={props.onClose} onSubmit={async () => props.onDone(await window.prorab.createKey(name))}>
       <label>
         {tr('Имя файла')}
         <input value={name} required autoFocus placeholder="my-vps" spellCheck={false} onChange={(e) => setName(e.target.value.trim())} />
@@ -322,6 +340,7 @@ function IdentityForm({ system, onClose, onDone }: { system: GitSystem; onClose(
     <Modal
       title={tr('Подпись коммитов: {name}', { name: system.name })}
       submit={tr('Сохранить')}
+      done={tr('Подпись коммитов сохранена')}
       onClose={onClose}
       onSubmit={async () => {
         await window.prorab.setIdentity(system.distro, user, email)

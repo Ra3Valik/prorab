@@ -3,6 +3,7 @@ import { tr } from '../../shared/i18n'
 import { AsanaRow, CommentForm } from './Asana'
 import { doneCount, mark, newTask, sorted, term, type Term } from '../../shared/tasks'
 import type { Project, Task, View } from '../../shared/types'
+import { track } from './feedback'
 
 type Change = (tasks: Task[]) => void
 type Look = { view: View; onView(patch: Partial<View>): void }
@@ -108,7 +109,8 @@ export function TaskList({ project, view, onView, onChange, onAsana, onError, on
           className="link"
           disabled={ideas === 'wait'}
           title={tr('Claude получит описание, стек, README и список задач. Код и .env не передаются')}
-          onClick={() => { setIdeas('wait'); window.prorab.suggestTasks(projectId).then(setIdeas, (e) => { setIdeas(null); onError(e) }) }}
+          aria-busy={ideas === 'wait'}
+          onClick={() => { setIdeas('wait'); track(window.prorab.suggestTasks(projectId)).then(setIdeas, (e) => { setIdeas(null); onError(e) }) }}
         >
           {ideas === 'wait' ? tr('Claude думает…') : tr('Предложить задачи с Claude')}
         </button>

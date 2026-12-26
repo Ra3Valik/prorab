@@ -11,6 +11,7 @@ export function InstallForm(props: { project: Project; dir: string; onClose(): v
     <Modal
       title={tr('Установить проект')}
       submit={dir ? tr('Скачать сюда') : tr('Выбрать папку')}
+      submitting={dir ? tr('Скачиваю…') : undefined}
       onClose={props.onClose}
       onSubmit={async () => {
         if (!dir) return void (await pick())

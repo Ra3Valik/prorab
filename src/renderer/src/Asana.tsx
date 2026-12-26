@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import type { AsanaProject, AsanaTask, Project, Task } from '../../shared/types'
+import { Spinner, toast, track } from './feedback'
 import { errorText, Modal } from './forms'
 
 type Link = NonNullable<Project['asana']>
@@ -11,14 +12,17 @@ export function AsanaRow({ asana, onAsana, onError }: { asana: Project['asana'];
   const [connected, setConnected] = useState(false)
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState(false)
-  const run = (work: Promise<unknown>) => {
+  const [doing, setDoing] = useState<'refresh' | 'unlink' | 'restore' | null>(null)
+  const run = (kind: typeof doing, work: Promise<unknown>, done?: string) => {
     setBusy(true)
-    void work.catch(onError).finally(() => setBusy(false))
+    setDoing(kind)
+    void track(work).then(() => done && toast(done), onError).finally(() => { setBusy(false); setDoing(null) })
   }
   useEffect(() => {
     window.prorab.services().then((s) => {
       setConnected(s.asana)
-      if (s.asana && asana) run(onAsana(asana))
+      // Тихое обновление при открытии: без сообщения, только крутилка у кнопки
+      if (s.asana && asana) run('refresh', onAsana(asana))
     }, onError)
   }, [])
   if (!connected) return asana && <p className="dim">{tr('Задачи связаны с Asana, но на этом компьютере она не подключена.')}</p>
@@ -27,10 +31,10 @@ export function AsanaRow({ asana, onAsana, onError }: { asana: Project['asana'];
       {asana ? (
         <div className="controls">
           <span>{tr('Asana: {name}', { name: asana.name })}{asana.mine && `, ${tr('только мои')}`}{asana.keep && `, ${tr('там не закрываются')}`}</span>
-          <button className="link" disabled={busy} onClick={() => run(onAsana(asana))}>{busy ? tr('Обновляю…') : tr('Обновить')}</button>
+          <button className="link" disabled={busy} aria-busy={doing === 'refresh'} onClick={() => run('refresh', onAsana(asana), tr('Задачи из Asana обновлены'))}>{doing === 'refresh' ? tr('Обновляю…') : tr('Обновить')}</button>
           <button className="link" disabled={busy} onClick={() => setForm(true)}>{tr('Настроить')}</button>
-          {!!asana.hidden?.length && <button className="link" disabled={busy} onClick={() => run(onAsana({ ...asana, hidden: [] }))}>{tr('Вернуть убранные ({n})', { n: asana.hidden.length })}</button>}
-          <button className="link" disabled={busy} title={tr('Задачи из Asana пропадут отсюда, в самой Asana ничего не изменится')} onClick={() => run(onAsana(null))}>{tr('Отвязать')}</button>
+          {!!asana.hidden?.length && <button className="link" disabled={busy} aria-busy={doing === 'restore'} onClick={() => run('restore', onAsana({ ...asana, hidden: [] }), tr('Сохранено'))}>{tr('Вернуть убранные ({n})', { n: asana.hidden.length })}</button>}
+          <button className="link" disabled={busy} title={tr('Задачи из Asana пропадут отсюда, в самой Asana ничего не изменится')} aria-busy={doing === 'unlink'} onClick={() => run('unlink', onAsana(null), tr('Asana отвязана'))}>{tr('Отвязать')}</button>
         </div>
       ) : (
         <button className="link" onClick={() => setForm(true)}>{tr('Взять задачи из Asana')}</button>
@@ -64,6 +68,8 @@ function AsanaLink({ old, onClose, onDone }: { old: Project['asana']; onClose():
     <Modal
       title={tr('Задачи из Asana')}
       submit={old ? tr('Сохранить') : tr('Связать')}
+      submitting={tr('Загружаю…')}
+      done={old ? tr('Сохранено') : tr('Проект связан с Asana')}
       onClose={onClose}
       onSubmit={async () => {
         if (!chosen) throw new Error(tr('Выберите проект'))
@@ -75,7 +81,7 @@ function AsanaLink({ old, onClose, onDone }: { old: Project['asana']; onClose():
         {tr('Проект в Asana')}
         <input type="search" autoFocus value={query} placeholder={tr('Найти проект')} aria-label={tr('Найти проект')} onChange={(e) => setQuery(e.target.value)} />
         <ul className="pick">
-          {!list && !problem && <li className="dim">{tr('Загружаю…')}</li>}
+          {!list && !problem && <li className="dim"><Spinner />{tr('Загружаю…')}</li>}
           {list && !projects.length && <li className="dim">{tr('Ничего не нашлось.')}</li>}
           {projects.map((p) => (
             <li key={p.id}><label><input type="radio" name="asana" checked={chosen?.id === p.id} onChange={() => setChosen(p)} /><span>{p.name}</span><small>{p.workspace}</small></label></li>
@@ -89,7 +95,7 @@ function AsanaLink({ old, onClose, onDone }: { old: Project['asana']; onClose():
           {tasks ? tr('Открытых задач: {n}', { n: tasks.length }) : tr('Открытые задачи')}
           {(tasks?.length ?? 0) > 5 && <input type="search" value={needle} placeholder={tr('Найти задачу')} aria-label={tr('Найти задачу')} onChange={(e) => setNeedle(e.target.value)} />}
           <ul className="pick">
-            {!tasks && !problem && <li className="dim">{tr('Загружаю…')}</li>}
+            {!tasks && !problem && <li className="dim"><Spinner />{tr('Загружаю…')}</li>}
             {shown.map((t) => <li key={t.id}><span>{t.title}</span>{t.due && <small>{t.due}</small>}</li>)}
           </ul>
         </div>
@@ -105,7 +111,7 @@ export function CommentForm({ project, task, onClose }: { project: Project; task
   const [writing, setWriting] = useState(false)
   const [problem, setProblem] = useState('')
   return (
-    <Modal title={tr('Комментарий в Asana')} submit={tr('Отправить')} onClose={onClose} onSubmit={async () => { await window.prorab.asanaComment(task.asana!, text); onClose() }}>
+    <Modal title={tr('Комментарий в Asana')} submit={tr('Отправить')} submitting={tr('Отправляю…')} done={tr('Комментарий отправлен в Asana')} onClose={onClose} onSubmit={async () => { await window.prorab.asanaComment(task.asana!, text); onClose() }}>
       <p>{task.title}</p>
       <label>
         {tr('Текст')}
@@ -116,7 +122,8 @@ export function CommentForm({ project, task, onClose }: { project: Project; task
         type="button"
         className="action"
         disabled={writing}
-        onClick={() => { setWriting(true); setProblem(''); window.prorab.draftComment(project.id, task.asana!, text).then(setText, (e) => setProblem(errorText(e))).finally(() => setWriting(false)) }}
+        aria-busy={writing}
+        onClick={() => { setWriting(true); setProblem(''); track(window.prorab.draftComment(project.id, task.asana!, text)).then(setText, (e) => setProblem(errorText(e))).finally(() => setWriting(false)) }}
       >
         {writing ? tr('Claude пишет…') : text.trim() ? tr('Переписать с Claude') : tr('Написать с Claude')}
       </button>

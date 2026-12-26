@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import type { Server, ServerItem, ServerState } from '../../shared/types'
+import { Spinner, toast, track } from './feedback'
 import { Modal } from './forms'
 
 const size = (bytes: number) => (bytes < 1e9 ? tr('{n} МБ', { n: Math.round(bytes / 1024 ** 2) }) : tr('{n} ГБ', { n: (bytes / 1024 ** 3).toFixed(1) }))
@@ -34,9 +35,11 @@ export function ServerView({ server, askKey, onBack, onError }: { server: Server
   async function load() {
     setBusy(true)
     try {
-      const next = await window.prorab.inspectServer(alias)
-      setState(next)
-      if (next.hosting === 'alwaysdata') setSites(await window.prorab.hostingSites(alias))
+      await track((async () => {
+        const next = await window.prorab.inspectServer(alias)
+        setState(next)
+        if (next.hosting === 'alwaysdata') setSites(await window.prorab.hostingSites(alias))
+      })())
     } catch (e) {
       onError(e)
     } finally {
@@ -48,7 +51,7 @@ export function ServerView({ server, askKey, onBack, onError }: { server: Server
   async function openLog(item: ServerItem) {
     setLog({ title: item.name, text: null })
     try {
-      const text = await window.prorab.serverLogs(alias, item.kind, item.name)
+      const text = await track(window.prorab.serverLogs(alias, item.kind, item.name))
       setLog((old) => (old?.title === item.name ? { title: item.name, text } : old))
     } catch (e) {
       setLog(null)
@@ -65,10 +68,10 @@ export function ServerView({ server, askKey, onBack, onError }: { server: Server
         <div className="controls">
           <button className="quiet" onClick={onBack}>{tr('Все подключения')}</button>
           <span className="space" />
-          {sites && <button className="quiet" onClick={() => window.prorab.disconnectHosting(alias).then(() => setSites(null), onError)}>{tr('Отключить ключ API')}</button>}
-          <button className="action" disabled={busy} onClick={() => void load()}>{busy ? tr('Проверяю…') : tr('Обновить')}</button>
+          {sites && <button className="quiet" onClick={() => track(window.prorab.disconnectHosting(alias)).then(() => { setSites(null); toast(tr('Ключ API отключён')) }, onError)}>{tr('Отключить ключ API')}</button>}
+          <button className="action" disabled={busy} aria-busy={busy} onClick={() => void load()}>{busy ? tr('Проверяю…') : tr('Обновить')}</button>
         </div>
-        {!state && <p>{busy ? tr('Проверяю…') : tr('Нет данных. Проверьте подключение и нажмите «Обновить».')}</p>}
+        {!state && <p>{busy ? <><Spinner />{tr('Проверяю…')}</> : tr('Нет данных. Проверьте подключение и нажмите «Обновить».')}</p>}
         {state && (
           <div className="meters">
             {state.load !== null && <Meter label={tr('Процессор')} share={state.load} text={`${Math.round(state.load * 100)}%`} />}
@@ -108,7 +111,7 @@ export function ServerView({ server, askKey, onBack, onError }: { server: Server
       {log && (
         <section className="tile">
           <h2>{log.title}</h2>
-          <pre className="server-log" tabIndex={0} ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}>{log.text === null ? tr('Загружаю…') : log.text.trim() || tr('Пусто')}</pre>
+          <pre className="server-log" tabIndex={0} ref={(el) => { if (el) el.scrollTop = el.scrollHeight }}>{log.text === null ? <><Spinner />{tr('Загружаю…')}</> : log.text.trim() || tr('Пусто')}</pre>
           <button className="quiet" onClick={() => setLog(null)}>{tr('Закрыть')}</button>
         </section>
       )}
@@ -117,6 +120,7 @@ export function ServerView({ server, askKey, onBack, onError }: { server: Server
         <Modal
           title={tr('Ключ API Alwaysdata')}
           submit={tr('Подключить')}
+          done={tr('Ключ API подключён')}
           onClose={() => setForm(null)}
           onSubmit={async () => {
             await window.prorab.connectHosting(alias, key.trim())
@@ -137,6 +141,8 @@ export function ServerView({ server, askKey, onBack, onError }: { server: Server
         <Modal
           title={tr('Перезапуск')}
           submit={tr('Перезапустить')}
+          submitting={tr('Перезапускаю…')}
+          done={tr('{name} перезапущен', { name: title(form) })}
           onClose={() => setForm(null)}
           onSubmit={async () => {
             await window.prorab.restartItem(alias, form.kind, form.name)

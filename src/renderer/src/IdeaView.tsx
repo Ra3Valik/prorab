@@ -3,6 +3,7 @@ import { tr } from '../../shared/i18n'
 import { Art } from './Art'
 import { FullButton, Splitter } from './Layout'
 import type { Account, Folder, Project, Task, View } from '../../shared/types'
+import { toast } from './feedback'
 import { Modal } from './forms'
 import { TaskList } from './Tasks'
 
@@ -37,7 +38,7 @@ export function IdeaView(props: {
           {project.features ? <article>{props.markdown(project.features)}</article> : !away && <p>{tr('Опишите основной функционал кнопкой «Изменить», он попадёт в README, когда начнёте разработку.')}</p>}
           <div className="actions-row">
             {!away && !project.repo ? <button className="primary" onClick={props.onBuild}>{tr('Начать разработку')}</button> : project.repo && <button className="primary" onClick={props.onInstall}>{away ? tr('Установить') : tr('Скачать и начать')}</button>}
-            <button className="action" onClick={() => void window.prorab.pickFolder().then((path) => (path ? props.onFolder(path, false) : undefined)).catch(onError)}>{tr('Папка уже есть')}</button>
+            <button className="action" onClick={() => void window.prorab.pickFolder().then(async (path) => { if (path) { await props.onFolder(path, false); toast(tr('Папка привязана')) } }).catch(onError)}>{tr('Папка уже есть')}</button>
           </div>
         </div>
         <div className="edit"><button className="quiet" onClick={props.onEdit}>{tr('Изменить')}</button><FullButton part="card" view={props.view} onView={props.onView} /></div>
@@ -64,11 +65,13 @@ export function BuildForm({ project, onClose, onFolder, onError }: { project: Pr
     <Modal
       title={tr('Начать разработку')}
       submit={tr('Выбрать место и создать')}
+      submitting={tr('Создаю проект…')}
       onClose={onClose}
       onSubmit={async () => {
         const made = await window.prorab.createRepo(project.id, { name, accountId: accountId || null, isPrivate: !open })
         if (!made) return
         await onFolder(made.path, staging)
+        toast(tr('Проект создан, первый коммит сделан'))
         if (made.warning) onError(new Error(made.warning))
       }}
     >

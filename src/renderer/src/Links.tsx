@@ -2,6 +2,7 @@ import dagre from '@dagrejs/dagre'
 import { useMemo, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import type { Folder, Graph, Group, Project, Run } from '../../shared/types'
+import { Spinner, toast, track } from './feedback'
 import { Modal } from './forms'
 
 const HEIGHT = 34
@@ -97,6 +98,7 @@ export function Links(props: {
   const [form, setForm] = useState<Group | 'ai' | null>(null)
   const [outside, setOutside] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  const [ai, setAi] = useState(false)
   const group = groups.find((g) => g.id === groupId) ?? groups[0]
 
   const members = projects.filter((p) => group?.projectIds.includes(p.id))
@@ -126,12 +128,14 @@ export function Links(props: {
 
   async function analyze(target: Group, ai: boolean, added: Project[] = []) {
     setBusy(target.id)
+    setAi(ai)
     setSelected(null)
     try {
       // Новые проекты сначала сохраняем, иначе главный процесс их не найдёт
       await props.onSave((old) => (old.some((g) => g.id === target.id) ? old.map((g) => (g.id === target.id ? target : g)) : [...old, target]), added)
-      const next = await window.prorab.buildGraph(target.projectIds, ai)
+      const next = await track(window.prorab.buildGraph(target.projectIds, ai))
       await props.onSave((old) => old.map((g) => (g.id === target.id ? { ...g, graph: next } : g)))
+      toast(tr('Схема связей «{name}» готова', { name: target.name }))
     } catch (e) {
       onError(e)
     } finally {
@@ -162,13 +166,13 @@ export function Links(props: {
             {group && (
               <>
                 <button className="quiet" onClick={() => setForm(group)}>{tr('Изменить группу')}</button>
-                <button className="action" disabled={!!busy} onClick={() => void analyze(group, false)}>{tr('Найти по коду')}</button>
-                <button className="primary" disabled={!!busy} onClick={() => (group.graph?.ai ? void analyze(group, true) : setForm('ai'))}>{tr('Разобрать с Claude')}</button>
+                <button className="action" disabled={!!busy} aria-busy={!!busy && !ai} onClick={() => void analyze(group, false)}>{tr('Найти по коду')}</button>
+                <button className="primary" disabled={!!busy} aria-busy={!!busy && ai} onClick={() => (group.graph?.ai ? void analyze(group, true) : setForm('ai'))}>{tr('Разобрать с Claude')}</button>
               </>
             )}
           </div>
         )}
-        {busy && <p role="status">{tr('Разбираю проекты. С Claude это может занять пару минут, окно можно не закрывать и работать дальше.')}</p>}
+        {busy && <p role="status"><Spinner />{tr('Разбираю проекты. С Claude это может занять пару минут, окно можно не закрывать и работать дальше.')}</p>}
         {!busy && graph.summary && <p className="summary">{graph.summary}</p>}
       </section>
 
@@ -202,7 +206,7 @@ export function Links(props: {
           <div className="groups">
             <button className="primary" onClick={() => props.onStart(group)}>{tr('Запустить все')}</button>
             {working.length > 0 && (
-              <button className="action" onClick={() => void Promise.all(working.map((r) => window.prorab.stop(r.projectId, r.command))).catch(onError)}>{tr('Остановить все ({count})', { count: working.length })}</button>
+              <button className="action" onClick={() => void track(Promise.all(working.map((r) => window.prorab.stop(r.projectId, r.command)))).then(() => toast(tr('Всё остановлено')), onError)}>{tr('Остановить все ({count})', { count: working.length })}</button>
             )}
           </div>
           {working.length > 0 && (
@@ -247,7 +251,7 @@ export function Links(props: {
           projects={projects}
           folders={folders}
           onClose={() => setForm(null)}
-          onRemove={async () => { await props.onSave((old) => old.filter((g) => g.id !== form.id)); setForm(null) }}
+          onRemove={async () => { await props.onSave((old) => old.filter((g) => g.id !== form.id)); setForm(null); toast(tr('Группа удалена')) }}
           onSave={async (next, added) => {
             setForm(null)
             setGroupId(next.id)
@@ -306,7 +310,7 @@ function GroupForm(props: {
   const known = (path: string) => projects.find((p) => p.path.toLowerCase() === path.toLowerCase())
 
   async function find() {
-    const found = await window.prorab.findProjects()
+    const found = await track(window.prorab.findProjects())
     if (!found.length) return
     setIds((old) => [...new Set([...old, ...found.map((p) => known(p)?.id).filter((id) => id !== undefined)])])
     const fresh = found.filter((p) => !known(p) && !paths.includes(p))
@@ -319,6 +323,7 @@ function GroupForm(props: {
     <Modal
       title={props.isNew ? tr('Новая группа') : tr('Изменить группу')}
       submit={props.isNew ? tr('Создать группу') : tr('Сохранить')}
+      submitting={tr('Сохраняю…')}
       remove={props.isNew ? undefined : { label: tr('Удалить группу'), confirm: tr('Точно удалить? Проекты останутся'), run: props.onRemove }}
       onClose={props.onClose}
       onSubmit={async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { tr } from '../../shared/i18n'
+import { Spinner, track } from './feedback'
 import type { Chat, ChatMode, Project, Server, ServerAccess } from '../../shared/types'
 
 /** Недописанный текст и режим живут, пока открыто приложение */
@@ -46,6 +47,7 @@ export function ChatTab(props: {
   const list = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const running = chat?.running ?? false
+  const [stopping, setStopping] = useState(false)
 
   useEffect(() => {
     if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight
@@ -107,7 +109,7 @@ export function ChatTab(props: {
             {ask.rule && <small>{tr('Всегда разрешать: {rule}', { rule: ask.rule })}</small>}
           </div>
         ))}
-        {running && !chat?.asks.length && <p className="tool" role="status">{tr('Claude работает…')}</p>}
+        {running && !chat?.asks.length && <p className="tool" role="status"><Spinner />{tr('Claude работает…')}</p>}
         {!running && chat?.items.at(-1)?.kind === 'text' && readOnly.has(project.id) && (
           <button className="action fixit" onClick={() => { lastMode = 'edit'; setMode('edit'); readOnly.delete(project.id); props.onSend(tr('Исправь то, что ты нашёл, начиная с самого важного. В конце коротко перечисли, что изменилось.'), 'edit', server) }}>{tr('Исправить найденное')}</button>
         )}
@@ -155,7 +157,7 @@ export function ChatTab(props: {
             {tr('Открыть в терминале')}
           </button>
           {running ? (
-            <button type="button" className="action" onClick={() => window.prorab.stopChat(project.id).catch(onError)}>{tr('Остановить')}</button>
+            <button type="button" className="action" disabled={stopping} aria-busy={stopping} onClick={() => { setStopping(true); track(window.prorab.stopChat(project.id)).catch(onError).finally(() => setStopping(false)) }}>{tr('Остановить')}</button>
           ) : (
             <button className="primary" disabled={!text.trim()}>{tr('Отправить')}</button>
           )}

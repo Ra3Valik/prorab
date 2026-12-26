@@ -3,7 +3,7 @@ import { languageOf, setLanguage, switchLanguage, tr } from '../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { byDependencies } from '../../shared/order'
 import { applyCloud, same, toCloud, type Cloud } from '../../shared/cloud'
-import { DEFAULT_VIEW, STAGING, type View, type Chat, type ChatMode, type CloudAccount, type Folder, type GitState, type Group, type Project, type Run, type ServerAccess, type Store, type Task } from '../../shared/types'
+import { DEFAULT_VIEW, STAGING, type View, type Chat, type ChatMode, type CloudAccount, type Folder, type GitState, type Group, type Project, type Run, type ServerAccess, type Store, type Task, type UpdateProgress } from '../../shared/types'
 import { Connections, type OpenServer } from './Connections'
 import { AddForm, repoLink, type Chosen } from './Repos'
 import { InstallForm } from './InstallForm'
@@ -16,6 +16,7 @@ import { Links, newProject } from './Links'
 import { BuildForm, IdeaView } from './IdeaView'
 import { gitText, markdownOf, ProjectView } from './ProjectView'
 import { TasksPage } from './Tasks'
+import { Activity, Spinner, toast, Toasts, track } from './feedback'
 
 /** Папка для идей. Появляется вместе с первой из них */
 const IDEAS = 'ideas'
@@ -53,6 +54,51 @@ function WindowButtons() {
   )
 }
 
+/** Скачивание новой версии с полоской хода, затем перезапуск */
+function UpdateDialog({ version, onClose, onError }: { version: string; onClose(): void; onError(e: unknown): void }) {
+  const [progress, setProgress] = useState<UpdateProgress | null>(null)
+  useEffect(() => window.prorab.onUpdateProgress(setProgress), [])
+  const mb = (bytes: number) => (bytes / 1024 ** 2).toFixed(1)
+  const ready = progress?.percent === 100
+  return (
+    <Modal
+      title={tr('Обновление Prorab')}
+      submit={tr('Обновить и перезапустить')}
+      submitting={ready ? tr('Перезапускаю…') : tr('Скачиваю…')}
+      onClose={onClose}
+      onSubmit={async () => {
+        setProgress({ percent: 0, transferred: 0, total: 0 })
+        try {
+          // Где поставить нельзя, Prorab открывает страницу релиза
+          if (!(await window.prorab.installUpdate())) {
+            toast(tr('Открыл страницу релиза, скачайте новую версию оттуда'), 'info')
+            onClose()
+          }
+        } catch (e) {
+          setProgress(null)
+          throw e
+        }
+      }}
+    >
+      <p>{tr('Prorab скачает версию {version} и перезапустится. Всё, что запущено из него, остановится. Проекты и настройки останутся.', { version })}</p>
+      {progress ? (
+        <div className="update-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.percent)}>
+          <span>
+            {ready
+              ? tr('Скачано. Останавливаю запущенное и перезапускаюсь…')
+              : progress.total
+                ? tr('Скачано {percent}%: {done} из {total} МБ', { percent: Math.floor(progress.percent), done: mb(progress.transferred), total: mb(progress.total) })
+                : tr('Начинаю скачивание…')}
+          </span>
+          <div className="gauge"><i style={{ width: `${progress.percent}%` }} /></div>
+        </div>
+      ) : (
+        <p><button type="button" className="link" onClick={() => void window.prorab.openUrl(`https://github.com/Ra3Valik/prorab/releases/tag/v${version}`).catch(onError)}>{tr('Что нового')}</button></p>
+      )}
+    </Modal>
+  )
+}
+
 export function App() {
   const [store, setStore] = useState<Store | null>(null)
   const [folderId, setFolderId] = useState<string | null>(null)
@@ -76,17 +122,39 @@ export function App() {
   const [cloudError, setCloudError] = useState('')
   const sync = useRef({ busy: false, again: false, sent: null as Cloud | null })
 
-  const fail = (e: unknown) => setError(errorText(e))
+  const fail = (e: unknown) => toast(errorText(e), 'bad')
+  /** Имя проекта для сообщений, которые приходят в любой момент */
+  const nameOf = (projectId: string) => latest.current?.projects.find((p) => p.id === projectId)?.name ?? 'Prorab'
 
   useEffect(() => {
-    window.prorab.load().then((s) => { latest.current = s; setStore(s); if (s.folders.some((f) => f.id === s.view.start)) setFolderId(s.view.start) }, fail)
+    window.prorab.load().then((s) => { latest.current = s; setStore(s); if (s.folders.some((f) => f.id === s.view.start)) setFolderId(s.view.start) }, (e) => setError(errorText(e)))
     window.prorab.cloudAccount().then(setCloud, fail)
-    window.prorab.runs().then(setRuns, fail)
-    window.prorab.chats().then(setChats, fail)
-    const offRun = window.prorab.onRun((run) =>
-      setRuns((old) => [...old.filter((r) => r.projectId !== run.projectId || r.command !== run.command), run]),
-    )
-    const offChat = window.prorab.onChat((chat) => setChats((old) => [...old.filter((c) => c.projectId !== chat.projectId), chat]))
+    // Чем кончилась команда, видно на любой странице, а не только на странице проекта
+    const working = new Set<string>()
+    const thinking = new Set<string>()
+    window.prorab.runs().then((list) => {
+      for (const r of list) if (r.running) working.add(`${r.projectId}\n${r.command}`)
+      setRuns(list)
+    }, fail)
+    window.prorab.chats().then((list) => {
+      for (const c of list) if (c.running) thinking.add(c.projectId)
+      setChats(list)
+    }, fail)
+    const offRun = window.prorab.onRun((run) => {
+      const key = `${run.projectId}\n${run.command}`
+      if (run.running) working.add(key)
+      else if (working.delete(key) && !run.stopped) {
+        const what = run.command === STAGING ? tr('выкатка') : run.command
+        if (run.code === 0) toast(tr('{name}: {command}, готово', { name: nameOf(run.projectId), command: what }))
+        else toast(tr('{name}: {command}, ошибка', { name: nameOf(run.projectId), command: what }), 'bad')
+      }
+      setRuns((old) => [...old.filter((r) => r.projectId !== run.projectId || r.command !== run.command), run])
+    })
+    const offChat = window.prorab.onChat((chat) => {
+      if (chat.running) thinking.add(chat.projectId)
+      else if (thinking.delete(chat.projectId)) toast(tr('Claude закончил: {name}', { name: nameOf(chat.projectId) }), 'info')
+      setChats((old) => [...old.filter((c) => c.projectId !== chat.projectId), chat])
+    })
     return () => {
       offRun()
       offChat()
@@ -120,7 +188,7 @@ export function App() {
     const before = latest.current
     latest.current = next
     try {
-      await window.prorab.save(next)
+      await track(window.prorab.save(next))
     } catch (e) {
       if (latest.current === next) latest.current = before
       throw e
@@ -133,11 +201,15 @@ export function App() {
   const layout = store?.view ?? DEFAULT_VIEW
   const setView = (patch: Partial<View>) => void update((old) => ({ ...old, view: { ...old.view, ...patch } })).catch(fail)
 
-  /** Забирает чужие изменения, вносит их в свой список и отправляет свои */
-  async function syncNow() {
+  /** Забирает чужие изменения, вносит их в свой список и отправляет свои. Возвращает текст ошибки или пустую строку */
+  async function syncNow(): Promise<string> {
     const state = sync.current
-    if (state.busy) return void (state.again = true)
+    if (state.busy) {
+      state.again = true
+      return ''
+    }
     state.busy = true
+    let problem = ''
     try {
       // Не вышло отправить, значит, другое устройство успело раньше: повторяем с его изменениями
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -153,7 +225,8 @@ export function App() {
       }
       setCloudError('')
     } catch (e) {
-      setCloudError(errorText(e))
+      problem = errorText(e)
+      setCloudError(problem)
     } finally {
       state.busy = false
       window.prorab.cloudAccount().then(setCloud, fail)
@@ -162,6 +235,7 @@ export function App() {
         void syncNow()
       }
     }
+    return problem
   }
 
   const [version, setVersion] = useState<string | null>(null)
@@ -199,7 +273,7 @@ export function App() {
     if (!project.trusted && command !== STAGING) return setDialog({ kind: 'trust', project, command, run: (p) => void start(p, command) })
     try {
       if (await window.prorab.needsAct(project.id, command)) return setDialog({ kind: 'act', project, command })
-      await window.prorab.start(project.id, command)
+      await track(window.prorab.start(project.id, command))
     } catch (e) {
       fail(e)
     }
@@ -214,7 +288,7 @@ export function App() {
         return { project, command: commands[0] ?? '', commands }
       }))
       const items = found.filter((i) => i.command && !runs.some((r) => r.projectId === i.project.id && i.commands.includes(r.command) && r.running))
-      if (!items.length) return setError(tr('Нечего запускать: команд запуска нет, или всё уже работает'))
+      if (!items.length) return toast(tr('Нечего запускать: команд запуска нет, или всё уже работает'), 'info')
       setDialog({ kind: 'group', items })
     } catch (e) {
       fail(e)
@@ -222,16 +296,19 @@ export function App() {
   }
 
   async function startAll(items: Start[]) {
-    for (const { project, command } of items) {
-      await window.prorab.start(project.id, command)
-      // Сервисы из одного compose нельзя поднимать одновременно: Docker создаст общую базу дважды и упадёт
-      if (!/^docker compose /.test(command)) continue
-      for (let i = 0; i < 300; i++) {
-        await new Promise((r) => setTimeout(r, 2000))
-        const run = (await window.prorab.runs()).find((r) => r.projectId === project.id && r.command === command)
-        if (!run?.running || (await window.prorab.containers(project.id)).running) break
+    await track((async () => {
+      for (const { project, command } of items) {
+        await window.prorab.start(project.id, command)
+        // Сервисы из одного compose нельзя поднимать одновременно: Docker создаст общую базу дважды и упадёт
+        if (!/^docker compose /.test(command)) continue
+        for (let i = 0; i < 300; i++) {
+          await new Promise((r) => setTimeout(r, 2000))
+          const run = (await window.prorab.runs()).find((r) => r.projectId === project.id && r.command === command)
+          if (!run?.running || (await window.prorab.containers(project.id)).running) break
+        }
       }
-    }
+    })())
+    toast(tr('Запущено проектов: {n}', { n: items.length }))
   }
 
   const patchProject = (projectId: string, change: (p: Project) => Partial<Project>) =>
@@ -242,10 +319,17 @@ export function App() {
     const old = before?.tasks ?? []
     const gone = old.filter((o) => o.asana && !tasks.some((t) => t.id === o.id)).map((o) => o.asana!)
     const ticked = tasks.filter((t) => t.asana && !before?.asana?.keep && old.some((o) => o.id === t.id && o.done !== t.done))
+    const toggled = tasks.find((t) => old.some((o) => o.id === t.id && o.done !== t.done))
+    const done = toggled
+      ? toggled.done ? tr('Задача выполнена: {title}', { title: toggled.title }) : tr('Задача снова открыта: {title}', { title: toggled.title })
+      : tasks.length > old.length ? tr('Задача добавлена')
+      : tasks.length < old.length ? tr('Задача удалена')
+      : tr('Задача сохранена')
     try {
       // Задачу из Asana убрали только здесь: запоминаем, чтобы она не вернулась при обновлении
       await patchProject(projectId, ({ asana }) => ({ tasks, ...(asana && gone.length > 0 && { asana: { ...asana, hidden: [...(asana.hidden ?? []), ...gone] } }) }))
-      for (const t of ticked) await window.prorab.asanaComplete(t.asana!, t.done)
+      for (const t of ticked) await track(window.prorab.asanaComplete(t.asana!, t.done))
+      toast(ticked.length ? `${done}. ${tr('В Asana тоже')}` : done)
     } catch (e) {
       fail(e)
       // В Asana отметка не попала, возвращаем как было
@@ -256,7 +340,7 @@ export function App() {
 
   /** Привязывает проект к Asana, обновляет задачи оттуда или отвязывает (null) */
   async function syncAsana(projectId: string, asana: Project['asana']) {
-    const incoming = asana && (await window.prorab.asanaTasks(asana.id, asana.mine))
+    const incoming = asana && (await track(window.prorab.asanaTasks(asana.id, asana.mine)))
     await patchProject(projectId, (p) => {
       const own = asana?.id === p.asana?.id && asana?.mine === p.asana?.mine ? p.tasks : p.tasks.filter((t) => !t.asana)
       if (!asana || !incoming) return { asana, tasks: own }
@@ -316,13 +400,14 @@ export function App() {
       const known = projects.find((p) => p.path.toLowerCase() === path.toLowerCase())
       if (known) {
         reveal(known)
-        return setError(tr('Эта папка уже добавлена: {name}', { name: known.name }))
+        return toast(tr('Эта папка уже добавлена: {name}', { name: known.name }), 'info')
       }
-      const { project, summary } = await newProject(path, folderId)
+      const { project, summary } = await track(newProject(path, folderId))
       // Этот репозиторий уже известен с другого устройства, второй раз его не заводим
       const away = projects.find((p) => p.placed && !p.path && p.repo && p.repo.toLowerCase() === project.repo.toLowerCase())
       if (away) {
         await giveFolder(away.id, path)
+        toast(tr('Папка привязана к проекту {name}', { name: away.name }))
         return reveal(away)
       }
       setDialog({ kind: 'project', project, isNew: true, summary })
@@ -397,8 +482,8 @@ export function App() {
   if (!store) {
     return (
       <div className="desktop">
-        <header className="bar"><nav /><WindowButtons /></header>
-        <p className="boot">{error || tr('Читаю список проектов…')}</p>
+        <header className="bar"><nav /><WindowButtons />{!error && <div className="activity on" aria-hidden="true" />}</header>
+        <p className={error ? 'boot bad' : 'boot'} role={error ? 'alert' : 'status'}>{error || <><Spinner />{tr('Читаю список проектов…')}</>}</p>
       </div>
     )
   }
@@ -446,13 +531,9 @@ export function App() {
           </svg>
         </button>
         <WindowButtons />
+        <Activity />
       </header>
-
-      {error && (
-        <p className="error" role="alert">
-          {error} <button className="quiet" onClick={() => setError('')}>{tr('Закрыть')}</button>
-        </p>
-      )}
+      <Toasts />
 
       {page === 'tasks' ? (
         <TasksPage view={layout} onView={setView} projects={projects} onChange={(id, tasks) => void setTasks(id, tasks)} onOpen={reveal} />
@@ -553,7 +634,7 @@ export function App() {
                     aria-pressed={pins.includes(p.id)}
                     aria-label={pins.includes(p.id) ? tr('Открепить {name}', { name: p.name }) : tr('Закрепить {name}', { name: p.name })}
                     title={pins.includes(p.id) ? tr('Открепить') : folder ? tr('Закрепить в этой папке') : tr('Закрепить')}
-                    onClick={() => save(togglePin(store, view, p.id)).catch(fail)}
+                    onClick={() => save(togglePin(store, view, p.id)).then(() => toast(pins.includes(p.id) ? tr('Проект {name} откреплён', { name: p.name }) : tr('Проект {name} закреплён', { name: p.name })), fail)}
                   >
                     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                       <path d="M5 1.5h6M6 1.5v5L3.5 9.5h9L10 6.5v-5M8 9.5v5" />
@@ -728,12 +809,7 @@ export function App() {
           ))}
         </Modal>
       )}
-      {dialog?.kind === 'update' && (
-        <Modal title={tr('Обновление Prorab')} submit={tr('Обновить и перезапустить')} onClose={() => setDialog(null)} onSubmit={() => window.prorab.installUpdate()}>
-          <p>{tr('Prorab скачает версию {version} и перезапустится. Всё, что запущено из него, остановится. Проекты и настройки останутся.', { version: version ?? '' })}</p>
-          <p><button type="button" className="link" onClick={() => void window.prorab.openUrl(`https://github.com/Ra3Valik/prorab/releases/tag/v${version}`).catch(fail)}>{tr('Что нового')}</button></p>
-        </Modal>
-      )}
+      {dialog?.kind === 'update' && <UpdateDialog version={version ?? ''} onClose={() => setDialog(null)} onError={fail} />}
       {dialog?.kind === 'staging' && (
         <StagingForm
           project={dialog.project}
@@ -744,6 +820,7 @@ export function App() {
             await update((old) => ({ ...old, projects: old.projects.map((p) => (p.id === id ? { ...p, staging, stagingUrl } : p)) }))
             await window.prorab.deployStaging(id, env)
             setDialog(null)
+            toast(tr('Выкатка на {server} началась, ход виден на вкладке «Команды»', { server: staging.server }), 'info')
           }}
         />
       )}
@@ -751,6 +828,8 @@ export function App() {
         <Modal
           title={tr('Удалить стейджинг')}
           submit={tr('Удалить с сервера')}
+          submitting={tr('Удаляю…')}
+          done={tr('Стейджинг удалён')}
           onClose={() => setDialog(null)}
           onSubmit={async () => {
             const { id, stagingUrl } = dialog.project
@@ -794,6 +873,7 @@ export function App() {
         <Modal
           title={tr('Первый прогон пайплайна')}
           submit={tr('Скачать и запустить')}
+          submitting={tr('Скачиваю…')}
           onClose={() => setDialog(null)}
           onSubmit={async () => {
             await window.prorab.installAct(dialog.project.id)

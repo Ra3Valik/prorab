@@ -322,7 +322,17 @@ const api: Api = {
   checkUpdate,
   async installUpdate() {
     quitting = true
-    await installUpdate(stopAll)
+    try {
+      const installing = await installUpdate(stopAll, (progress) => {
+        if (window && !window.isDestroyed()) window.webContents.send('updateProgress', progress)
+      })
+      // Открыли страницу релиза: приложение остаётся работать как обычно
+      if (!installing) quitting = false
+      return installing
+    } catch (e) {
+      quitting = false
+      throw e
+    }
   },
   async disconnectService(name) {
     secrets.set(String(name), null)

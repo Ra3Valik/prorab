@@ -9,6 +9,7 @@ import { FindSite } from './FindSite'
 import { ChatTab, prepare } from './ChatTab'
 import { FullButton, Splitter } from './Layout'
 import { TaskList } from './Tasks'
+import { Spinner, toast, track, useBusy } from './feedback'
 import { STAGING, type Chat, type ChatMode, type Command, type Containers, type Folder, type GitState, type Group, type Inspection, type Ping, type Project, type Run, type ServerAccess, type Server, type Service, type Task, type ToolStatus, type View } from '../../shared/types'
 
 /** Что не закоммичено и не отправлено. Пустая строка, если всё на сервере */
@@ -97,7 +98,7 @@ export function PingStatus({ url, onError }: { url: string; onError(e: unknown):
   useEffect(() => {
     window.prorab.ping(url).then(setPing, onError)
   }, [url])
-  return <span className={ping ? (ping.ok ? 'good' : 'bad') : 'dim'}>{ping?.text ?? tr('проверяю…')}</span>
+  return <span className={ping ? (ping.ok ? 'good' : 'bad') : 'dim'}>{ping?.text ?? <><Spinner />{tr('проверяю…')}</>}</span>
 }
 
 function Needs({ ids, onError }: { ids: string[]; onError(e: unknown): void }) {
@@ -128,7 +129,7 @@ function Needs({ ids, onError }: { ids: string[]; onError(e: unknown): void }) {
     })
   }, [tools])
 
-  if (!tools) return <span className="dim">{tr('проверяю…')}</span>
+  if (!tools) return <span className="dim"><Spinner />{tr('проверяю…')}</span>
   return (
     <ul className="needs">
       {tools.filter((t) => ids.includes(t.id)).map((t) => (
@@ -137,13 +138,13 @@ function Needs({ ids, onError }: { ids: string[]; onError(e: unknown): void }) {
           {t.running ? (
             <span className="good">{tr('работает')}</span>
           ) : waiting.includes(t.id) ? (
-            <span className="dim">{tr('запускается…')}</span>
+            <span className="dim"><Spinner />{tr('запускается…')}</span>
           ) : t.installed ? (
             <>
               <span className="bad">{tr('не запущен')}</span>{' '}
               <button
                 className="link"
-                onClick={() => window.prorab.startTool(t.id).then(() => setWaiting((old) => [...old, t.id]), onError)}
+                onClick={() => track(window.prorab.startTool(t.id)).then(() => { setWaiting((old) => [...old, t.id]); toast(tr('{name} запускается', { name: t.name }), 'info') }, onError)}
               >
                 {tr('запустить {name}', { name: t.name })}
               </button>
@@ -230,11 +231,15 @@ export function ProjectView(props: {
     setTab('chat')
   }
 
+  const [savingReadme, runSave] = useBusy()
   async function saveReadme() {
     try {
-      await window.prorab.writeReadme(project.id, draft!)
-      setFound(await window.prorab.inspect(project.path))
+      await runSave((async () => {
+        await window.prorab.writeReadme(project.id, draft!)
+        setFound(await window.prorab.inspect(project.path))
+      })())
       setDraft(null)
+      toast(tr('README сохранён'))
     } catch (e) {
       onError(e)
     }
@@ -291,16 +296,16 @@ export function ProjectView(props: {
   const run = runs.find((r) => r.command === shown) ?? runs.at(-1)
   const running = (command: string) => runs.some((r) => r.command === command && r.running)
 
-  const halt = (done: Promise<void>) => {
+  const halt = (done: Promise<void>, message: string) => {
     setStopping(true)
-    void done.catch(onError).finally(() => { setStopping(false); setChecks((n) => n + 1) })
+    void track(done).then(() => toast(message), onError).finally(() => { setStopping(false); setChecks((n) => n + 1) })
   }
   // Контейнеры могли запустить и из терминала, их тоже можно остановить
   const compose = (command: string) => /\bdocker[ -]compose\b/.test(command)
   const loose = containers > 0 && !runs.some((r) => r.running && compose(r.command))
   const toggle = (command: string) => {
     setShown(command)
-    if (running(command)) return halt(window.prorab.stop(project.id, command))
+    if (running(command)) return halt(window.prorab.stop(project.id, command), tr('Остановлено: {command}', { command }))
     setTab('run')
     props.onStart(command)
   }
@@ -341,8 +346,8 @@ export function ProjectView(props: {
               )}
             </dd>
             {found?.remote && <><dt>{tr('Репозиторий')}</dt><dd>{link(found.remote)}{found.branch && tr(', ветка {branch}', { branch: found.branch })}{' '}
-              {access === 'checking' ? <span className="dim">{tr('проверяю…')}</span> : access ? <span className={access.ok ? 'good' : 'bad'}>{access.text}</span> : (
-                <button className="link" onClick={() => { setAccess('checking'); window.prorab.checkRemote(project.id).then(setAccess, (e) => { setAccess(null); onError(e) }) }}>{tr('проверить доступ')}</button>
+              {access === 'checking' ? <span className="dim"><Spinner />{tr('проверяю…')}</span> : access ? <span className={access.ok ? 'good' : 'bad'}>{access.text}</span> : (
+                <button className="link" onClick={() => { setAccess('checking'); track(window.prorab.checkRemote(project.id)).then(setAccess, (e) => { setAccess(null); onError(e) }) }}>{tr('проверить доступ')}</button>
               )}</dd></>}
             {found?.branch && !found.remote && <><dt>{tr('Ветка')}</dt><dd>{found.branch}</dd></>}
             {props.git && <><dt>{tr('Изменения')}</dt><dd className={gitText(props.git) ? 'warn-text' : 'dim'}>{gitText(props.git) || tr('всё закоммичено и отправлено')}</dd></>}
@@ -367,7 +372,7 @@ export function ProjectView(props: {
           <div className="actions-row">
             {setup && action(setup, tr('Установить зависимости'), tr('Прервать установку'), 'primary')}
             {(loose || stopping) && (
-              <button className="action" disabled={stopping} onClick={() => halt(window.prorab.stopContainers(project.id))}>
+              <button className="action" disabled={stopping} aria-busy={stopping} onClick={() => halt(window.prorab.stopContainers(project.id), tr('Контейнеры остановлены'))}>
                 {stopping ? tr('Останавливаю…') : tr('Остановить контейнеры ({count})', { count: containers })}
               </button>
             )}
@@ -416,7 +421,7 @@ export function ProjectView(props: {
                             {c.title ?? c.command}
                             {c.stages && <small className="stages">{c.stages.map((s, i) => <span key={s.name} className={s.runs ? 'good' : undefined}>{i > 0 && ' → '}{s.name}</span>)}</small>}
                             {!!c.skipped?.length && <small>{tr('Только проверка. Не выполнятся шаги, которым нужен сервер или секреты: {steps}', { steps: c.skipped.join(', ') })}</small>}
-                            {last && <small className={runTone(last)}>{runStatus(last)}</small>}
+                            {last && <small className={runTone(last)}>{last.running && <Spinner />}{runStatus(last)}</small>}
                           </button>
                           <button className="action" onClick={() => toggle(c.command)} aria-label={last?.running ? tr('Остановить {command}', { command: c.command }) : tr('Запустить {command}', { command: c.command })}>
                             {last?.running ? tr('Стоп') : tr('Пуск')}
@@ -433,7 +438,7 @@ export function ProjectView(props: {
             <div className="output">
               {run ? (
                 <>
-                  <p><b>{commands.find((c) => c.command === run.command && c.kind === 'staging')?.title ?? run.command}</b> <span className={runTone(run)}>{runStatus(run)}</span>{run.running && run.url && <>, {link(run.url)}</>}</p>
+                  <p><b>{commands.find((c) => c.command === run.command && c.kind === 'staging')?.title ?? run.command}</b> <span className={runTone(run)}>{run.running && <Spinner />}{runStatus(run)}</span>{run.running && run.url && <>, {link(run.url)}</>}</p>
                   <Log key={run.command} run={run} />
                   {failed && run.command === STAGING && project.staging && (
                     <div className="fix">
@@ -464,7 +469,7 @@ export function ProjectView(props: {
             <textarea aria-label={tr('Текст README')} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
             <div className="actions">
               <button className="quiet" onClick={() => setDraft(null)}>{tr('Отмена')}</button>
-              <button className="primary" onClick={saveReadme} disabled={!draft.trim()}>{tr('Сохранить README')}</button>
+              <button className="primary" onClick={saveReadme} disabled={!draft.trim() || savingReadme} aria-busy={savingReadme}>{savingReadme ? tr('Сохраняю…') : tr('Сохранить README')}</button>
             </div>
           </div>
         ) : (
@@ -478,8 +483,9 @@ export function ProjectView(props: {
                 <button
                   className="action"
                   disabled={writing}
+                  aria-busy={writing}
                   title={tr('Claude получит описание, стек, README и список задач. Код и .env не передаются')}
-                  onClick={() => { setWriting(true); window.prorab.draftReadme(project.id).then(setDraft, onError).finally(() => setWriting(false)) }}
+                  onClick={() => { setWriting(true); track(window.prorab.draftReadme(project.id)).then(setDraft, onError).finally(() => setWriting(false)) }}
                 >
                   {writing ? tr('Claude пишет…') : tr('Написать с Claude')}
                 </button>

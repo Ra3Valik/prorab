@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Bridge, Chat, Run } from '../shared/types'
+import type { Bridge, Chat, Run, UpdateProgress } from '../shared/types'
 
 const api: Bridge = {
   load: () => ipcRenderer.invoke('load'),
@@ -96,6 +96,11 @@ const api: Bridge = {
     const listener = (_event: unknown, run: Run) => callback(run)
     ipcRenderer.on('run', listener)
     return () => ipcRenderer.off('run', listener)
+  },
+  onUpdateProgress(callback) {
+    const listener = (_event: unknown, progress: UpdateProgress) => callback(progress)
+    ipcRenderer.on('updateProgress', listener)
+    return () => ipcRenderer.off('updateProgress', listener)
   },
 }
 contextBridge.exposeInMainWorld('prorab', api)

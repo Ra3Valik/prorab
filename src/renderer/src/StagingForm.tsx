@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import type { Project, Server, Staging, StagingPlan, StagingServer } from '../../shared/types'
+import { Spinner } from './feedback'
 import { Modal } from './forms'
 
 const KINDS = {
@@ -67,6 +68,7 @@ export function StagingForm(props: { project: Project; changed: number; onClose(
     <Modal
       title={old ? tr('Настройки стейджинга') : tr('Создать стейджинг')}
       submit={tr('Выкатить')}
+      submitting={tr('Готовлю выкатку…')}
       onClose={props.onClose}
       onSubmit={async () => {
         if (!plan?.kind || !state) throw new Error(problem || tr('Сервер ещё не проверен'))
@@ -83,7 +85,7 @@ export function StagingForm(props: { project: Project; changed: number; onClose(
           <option value="">{tr('Выберите сервер')}</option>
           {servers.map((s) => <option key={s.alias} value={s.alias}>{s.alias}, {s.host}</option>)}
         </select>
-        {server && !state && !problem && <small>{tr('Проверяю сервер…')}</small>}
+        {server && !state && !problem && <small><Spinner />{tr('Проверяю сервер…')}</small>}
         {state && <small>{tr('Свободно памяти: {memory} МБ, места на диске: {disk} ГБ', { memory: mb(state.memory), disk: Math.round(mb(state.disk) / 1024) })}</small>}
       </label>
       {problem && <p className="bad" role="alert">{problem}</p>}

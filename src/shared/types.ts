@@ -227,7 +227,8 @@ export type Api = {
   /** Новая версия Prorab или null */
   /** loud: проверку попросил пользователь, и об ошибке надо сказать */
   checkUpdate(loud: boolean): Promise<string | null>
-  installUpdate(): Promise<void>
+  /** Скачивает и ставит новую версию. false, если вместо этого открыта страница релиза */
+  installUpdate(): Promise<boolean>
   /** Просроченные и отозванные ключи: id аккаунта или имя сервиса и что с ним не так */
   checkAccess(): Promise<Record<string, string>>
   disconnectService(name: keyof Services): Promise<void>
@@ -288,7 +289,14 @@ export type Api = {
   windowAction(action: 'minimize' | 'maximize' | 'close'): Promise<void>
 }
 
-export type Bridge = Api & { onRun(callback: (run: Run) => void): () => void; onChat(callback: (chat: Chat) => void): () => void }
+/** Ход скачивания обновления. percent 100 значит, что скачано и идёт установка */
+export type UpdateProgress = { percent: number; transferred: number; total: number }
+
+export type Bridge = Api & {
+  onRun(callback: (run: Run) => void): () => void
+  onChat(callback: (chat: Chat) => void): () => void
+  onUpdateProgress(callback: (progress: UpdateProgress) => void): () => void
+}
 
 /** Под этой командой в журнале видна выкатка */
 export const STAGING = 'prorab staging'
