@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0
+
+- Every action now answers: a short message in the corner after saving, completing a task, cloning, connecting a service and so on. Errors stay until you close them.
+- A thin running bar under the title bar while something is in progress, and a spinner on the button you pressed.
+- A message when a command finishes or fails and when Claude is done, whatever page is open.
+- The update window shows how much has been downloaded.
+
 ## 0.15.0
 
 - Add a project right from your GitHub or GitLab: Add project now offers a folder, your repositories or a new idea.
