@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.2
+
+- The Check for updates button in the settings no longer disappears once an update is found, so you can look for an even newer version.
+
 ## 0.16.1
 
 - Hide projects that live on another device from the list with one switch. Prorab remembers the choice.

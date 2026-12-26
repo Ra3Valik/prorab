@@ -409,11 +409,11 @@ export function SettingsForm({ store, update, ...props }: { store: Store; /** В
         <button type="button" className="link" onClick={() => void window.prorab.openUrl(`https://github.com/Ra3Valik/prorab/releases/tag/v${version}`)}>{tr('Что нового')}</button>
       </p>
       <div className="controls">
-        {update ? <button type="button" className="primary" onClick={props.onUpdate}>{tr('Обновить до {version}', { version: update })}</button> : (
-          <button type="button" className="action" disabled={check === 'wait'} aria-busy={check === 'wait'} onClick={() => { setCheck('wait'); track(window.prorab.checkUpdate(true)).then((v) => { props.onFound(v); setCheck('latest') }, (e) => setCheck(new Error(errorText(e)))) }}>
-            {check === 'wait' ? tr('Проверяю…') : tr('Проверить обновления')}
-          </button>
-        )}
+        {/* Проверка нужна и при уже найденной версии: за это время могла выйти ещё более новая */}
+        {update && <button type="button" className="primary" onClick={props.onUpdate}>{tr('Обновить до {version}', { version: update })}</button>}
+        <button type="button" className={update ? 'quiet' : 'action'} disabled={check === 'wait'} aria-busy={check === 'wait'} onClick={() => { setCheck('wait'); track(window.prorab.checkUpdate(true)).then((v) => { props.onFound(v); setCheck('latest') }, (e) => setCheck(new Error(errorText(e)))) }}>
+          {check === 'wait' ? tr('Проверяю…') : update ? tr('Проверить ещё раз') : tr('Проверить обновления')}
+        </button>
         {!update && check === 'latest' && <span className="good" role="status">{tr('У вас последняя версия')}</span>}
         {check instanceof Error && <span className="bad" role="alert">{check.message}</span>}
       </div>

@@ -880,6 +880,7 @@ const en = {
   'Облако подключено': 'Cloud connected',
   'Вы вышли из облака': 'Signed out of the cloud',
   'Синхронизировано': 'Synced',
+  'Проверить ещё раз': 'Check again',
   'Отправляю…': 'Sending…',
   'Комментарий отправлен в Asana': 'Comment sent to Asana',
 } as const
