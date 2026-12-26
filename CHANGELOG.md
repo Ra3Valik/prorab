@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.3
+
+- Find on server now sees sites served by Caddy, nginx or Apache running in Docker, including Caddy domains taken from environment variables and caddy-docker-proxy labels.
+
 ## 0.16.2
 
 - The Check for updates button in the settings no longer disappears once an update is found, so you can look for an even newer version.
