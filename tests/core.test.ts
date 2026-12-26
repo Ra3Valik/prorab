@@ -707,6 +707,20 @@ test('сайты на сервере', () => {
   assert.deepEqual(parseSites(out, '203.0.113.5').map((s) => s.url), ['https://api.site.io/', 'https://blog.site.io/', 'http://203.0.113.5:3000/', 'https://notes.site.io/', 'https://old.site.io/', 'https://shop.test.ru/', 'https://203.0.113.5/', 'http://203.0.113.5:8080/', 'https://www.site.io/'])
 })
 
+test('сайты: Caddy в контейнере и метки caddy-docker-proxy', () => {
+  const out = [
+    '#docker',
+    'romantik-caddy-1|0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp|com.docker.compose.project=romantik',
+    'blog|8080/tcp|caddy=blog.site.io www.site.io,caddy.reverse_proxy={{upstreams 8080}}',
+    '#hosts',
+    '"host":["212-118-53-39.sslip.io"]',
+    '"host":["a.site.io","localhost"]',
+  ].join('\n')
+  const urls = parseSites(out, '212.118.53.39').map((s) => s.url)
+  for (const url of ['https://212-118-53-39.sslip.io/', 'https://a.site.io/', 'https://blog.site.io/', 'https://www.site.io/', 'http://212.118.53.39/']) assert.ok(urls.includes(url), url)
+  assert.ok(!urls.some((u) => u.includes('localhost')))
+})
+
 test('cron: чужие задания остаются, повтор не добавляет строк', { skip: process.platform === 'win32' && 'нужен bash' }, () => {
   const dir = temp()
   // Вместо настоящих crontab и curl подставные
