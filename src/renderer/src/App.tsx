@@ -7,8 +7,8 @@ import { DEFAULT_VIEW, STAGING, type View, type Chat, type ChatMode, type CloudA
 import { Connections, type OpenServer } from './Connections'
 import { AddForm, repoLink, type Chosen } from './Repos'
 import { InstallForm } from './InstallForm'
-import { isArt } from './Art'
-import { initials, SideButton, Splitter } from './Layout'
+import { Thumb } from './Art'
+import { SideButton, Splitter } from './Layout'
 import { mark, mergeAsana } from '../../shared/tasks'
 import { StagingForm } from './StagingForm'
 import { errorText, FolderForm, Modal, ProjectForm, SettingsForm, TrustDialog } from './forms'
@@ -630,7 +630,7 @@ export function App() {
                     onClick={() => setSelectedId(p.id)}
                     style={{ '--c': folders.find((f) => f.id === p.folderId)?.color } as React.CSSProperties}
                   >
-                    <span className="logo" aria-hidden="true">{isArt(p.art) ? <img src={p.art} alt="" /> : initials(p.name)}</span>
+                    <span className="logo" aria-hidden="true"><Thumb project={p} /></span>
                     <b>{p.name}</b>
                     <span className="marks">
                       {git[p.id] && gitText(git[p.id]!) && (

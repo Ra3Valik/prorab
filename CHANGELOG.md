@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.4
+
+- The compact project list shows pictures drawn with text characters too, not only image files. Projects without a picture keep their two letters.
+- Prorab itself has its crane icon in the compact list.
+
 ## 0.16.3
 
 - Find on server now sees sites served by Caddy, nginx or Apache running in Docker, including Caddy domains taken from environment variables and caddy-docker-proxy labels.

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import crane from '../../../build/icon.svg?inline'
 import { tr } from '../../shared/i18n'
 import type { Project } from '../../shared/types'
 import { errorText, Modal } from './forms'
+import { initials } from './Layout'
 
 const CRANE = String.raw`
      _|\____________
@@ -15,11 +17,30 @@ const CRANE = String.raw`
  /___________\ `.slice(1)
 
 /** Из облака могла прийти и обычная ссылка, а картинка с чужого сайта выдала бы, что вы открыли проект */
-export const isArt = (art: string | undefined): art is string => /^data:image\/(png|svg\+xml);base64,/.test(art ?? '')
+const isArt = (art: string | undefined): art is string => /^data:image\/(png|svg\+xml);base64,/.test(art ?? '')
 
 /** Рисунок символами из того же поля, без него кран */
 const textOf = (art: string | undefined) => (art?.startsWith('text:') ? art.slice(5) : CRANE)
 const Drawn = ({ art, alt }: { art: string | undefined; alt: string }) => (isArt(art) ? <img src={art} alt={alt} /> : <pre aria-hidden="true">{textOf(art)}</pre>)
+
+/** Кран для Prorab не заглушка, а его собственный значок */
+const isProrab = ({ name, repo }: Project) => /^prorab$/i.test(name.trim()) || /ra3valik\/prorab(\.git)?\/?$/i.test(repo)
+
+/** Значок в свёрнутом списке: своя картинка или рисунок символами, без них буквы */
+export function Thumb({ project }: { project: Project }) {
+  const { art, name } = project
+  if (art?.startsWith('text:')) {
+    const lines = textOf(art).split('\n')
+    // Через viewBox рисунок любого размера вписывается в значок целиком
+    return (
+      <svg viewBox={`0 0 ${Math.max(...lines.map((l) => l.length)) * 6} ${lines.length * 12}`}>
+        {lines.map((l, i) => <text key={i} y={i * 12 + 9}>{l}</text>)}
+      </svg>
+    )
+  }
+  if (isArt(art)) return <img src={art} alt="" />
+  return isProrab(project) ? <img src={crane} alt="" /> : initials(name)
+}
 
 /** Картинка проекта: своя или кран */
 export function Art({ project, onArt }: { project: Project; onArt(art: string): Promise<void> }) {
